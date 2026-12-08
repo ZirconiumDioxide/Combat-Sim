@@ -1,0 +1,6 @@
+{
+  "name": "Aegis Physics Combat Sandbox",
+  "description": "Modular 3D articulated physics combat simulator with 240Hz Rapier3D dynamics, edge-aligned HEMA blade mechanics, physical disarms, armor zones, and RL observation telemetry.",
+  "requestFramePermissions": [],
+  "majorCapabilities": []
+}
