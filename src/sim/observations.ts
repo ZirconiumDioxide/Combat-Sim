@@ -1,7 +1,10 @@
 // Future-proof RL observation builder with configurable visual latency buffer (default 150ms)
 
 import { sampleArenaHeightAt } from './arenas';
-import type { EquippedWeaponRig } from './equipment';
+import {
+  type EquippedWeaponRig,
+  getWeaponWorldTransform,
+} from './equipment';
 import {
   computeHumanoidGroundStatus,
   type HumanoidRig,
@@ -91,12 +94,14 @@ export class ObservationBuilder {
       sampleGround,
     );
 
-    const wBody = selfWeapon.bladeBody;
-    const hasPrimaryWeapon = selfWeapon.spec.isBladed ? !selfWeapon.disarmed && !!wBody : false;
+    const selfWTransform = getWeaponWorldTransform(selfWeapon);
+    const hasPrimarySpec =
+      selfWeapon.spec.isBladed || Boolean(selfWeapon.spec.isBluntWeapon);
+    const hasPrimaryWeapon = hasPrimarySpec ? !selfWeapon.disarmed && !!selfWTransform : false;
     const hasOffhandItem = Boolean(selfWeapon.shieldBody);
-    const weaponHeld = selfWeapon.spec.isBladed ? hasPrimaryWeapon : true;
-    const weaponPos = wBody ? wBody.translation() : selfRig.parts.handR.translation();
-    const weaponVel = wBody ? wBody.linvel() : selfRig.parts.handR.linvel();
+    const weaponHeld = hasPrimarySpec ? hasPrimaryWeapon : true;
+    const weaponPos = selfWTransform ? selfWTransform.position : selfRig.parts.handR.translation();
+    const weaponVel = selfWTransform ? selfWTransform.linvel : selfRig.parts.handR.linvel();
 
     const contactForce = this.bladeContactForces[selfRig.fighterId];
     const proprio: ProprioObservation = {
@@ -158,9 +163,9 @@ export class ObservationBuilder {
     const oppVel = oppRig.parts.pelvis.linvel();
     const oppTorso = oppRig.parts.torso.translation();
     const oppHead = oppRig.parts.head.translation();
-    const oppWBody = oppWeapon.bladeBody;
-    const oppWPos = oppWBody ? oppWBody.translation() : oppRig.parts.handR.translation();
-    const oppWVel = oppWBody ? oppWBody.linvel() : oppRig.parts.handR.linvel();
+    const oppWTransform = getWeaponWorldTransform(oppWeapon);
+    const oppWPos = oppWTransform ? oppWTransform.position : oppRig.parts.handR.translation();
+    const oppWVel = oppWTransform ? oppWTransform.linvel : oppRig.parts.handR.linvel();
 
     const currentEntities: EntityObservation = {
       opponentPelvisPos: { x: oppPelvis.x, y: oppPelvis.y, z: oppPelvis.z },

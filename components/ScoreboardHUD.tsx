@@ -76,7 +76,7 @@ export function ScoreboardHUD({
             <span aria-hidden="true">·</span>
             <span>{hud.arenaName}</span>
             <span aria-hidden="true">·</span>
-            <span className="font-mono tabular-nums text-slate-300">240Hz</span>
+            <span className="font-mono tabular-nums text-slate-300">360Hz</span>
           </div>
         </div>
 

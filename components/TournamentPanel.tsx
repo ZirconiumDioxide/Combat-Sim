@@ -2,14 +2,14 @@
 
 import { BookmarkPlus, Play, Swords, Trash2, Trophy } from 'lucide-react';
 import { useState } from 'react';
-import type { HeldOutBotId } from '../rl/policyController';
+import type { HeldOutBotId } from '../src/rl/policyController';
 import type {
   TournamentEntrant,
   TournamentPayoffMatrix,
-} from '../rl/trainer/tournament';
-import type { TrainerSimEnv } from '../rl/trainer/types';
-import { getWeaponSpec } from '../sim/equipment';
-import type { StoredFighterRecord } from '../storage/db';
+} from '../src/rl/trainer/tournament';
+import type { TrainerSimEnv } from '../src/rl/trainer/types';
+import { getWeaponSpec } from '../src/sim/equipment';
+import type { StoredFighterRecord } from '../src/storage/db';
 
 interface TournamentPanelProps {
   savedFighters: StoredFighterRecord[];

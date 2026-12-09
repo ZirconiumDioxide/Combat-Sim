@@ -88,12 +88,14 @@ describe('Aegis Milestone 2: Pure-TS Micro-RL & Zero-Leak Reset Verification', (
         const didDisarm = world.disarmFighter('red', { x: 0.8, y: 1.5, z: 0.3 });
         expect(didDisarm).toBe(true);
         expect(world.getWeaponRig('red').disarmed).toBe(true);
-        expect(world.getWeaponRig('red').handJoint).toBeNull();
+        expect(world.getWeaponRig('red').attachedToHand).toBe(false);
+        expect(world.getWeaponRig('red').looseBody).not.toBeNull();
         disarmsTriggered++;
 
         world.reset(9000 + bout, true);
         expect(world.getWeaponRig('red').disarmed).toBe(false);
-        expect(world.getWeaponRig('red').handJoint).not.toBeNull();
+        expect(world.getWeaponRig('red').attachedToHand).toBe(true);
+        expect(world.getWeaponRig('red').looseBody).toBeNull();
         expect(world.getFighterRig('red').hp).toBe(100);
         expect(world.getFighterRig('blue').hp).toBe(100);
         expect(world.getBoutPhase()).toBe('ACTIVE');

@@ -46,13 +46,13 @@ import type {
   RulesetId,
   WeaponPresetId,
 } from '../src/sim/types';
-import { CombatWorld, FIXED_DT } from '../src/sim/world';
+import { CombatWorld } from '../src/sim/world';
 import {
   aegisDB,
   type StoredFighterRecord,
   type StoredSessionRecord,
 } from '../src/storage/db';
-import { TrainingPanel } from '../src/ui/TrainingPanel';
+import { TrainingPanel } from './TrainingPanel';
 import { ControlDock, type SandboxControlsState } from './ControlDock';
 import { type HudSnapshot, ScoreboardHUD } from './ScoreboardHUD';
 
@@ -101,8 +101,10 @@ const INITIAL_CONTROLS: SandboxControlsState = {
   disarmThreshold: 22,
   observationLatencyMs: 150,
   debugOverlay: false,
-  forceVectors: true,
+  forceVectors: false,
   bladeTrails: true,
+  floatingTelemetry: true,
+  showHudBanners: true,
   cameraMode: 'follow',
   redManualOnly: false,
 };
@@ -110,7 +112,7 @@ const INITIAL_CONTROLS: SandboxControlsState = {
 const INITIAL_HUD: HudSnapshot = {
   simTime: 0,
   boutPhase: 'ACTIVE',
-  boutBannerText: 'INITIALIZING 240Hz PHYSICS...',
+  boutBannerText: 'INITIALIZING 360Hz PHYSICS...',
   afterblowRemaining: 0,
   clinchDuration: 0,
   roundNumber: 1,
@@ -213,6 +215,7 @@ export function CombatSandbox() {
   const [paused, setPaused] = useState(false);
   const [muted, setMuted] = useState(false);
   const [dockCollapsed, setDockCollapsed] = useState(false);
+  const [broadcastMode, setBroadcastMode] = useState(false);
   const [rlLabOpen, setRlLabOpen] = useState(false);
   const [watchMode, setWatchMode] = useState<WatchLiveMode>('scripted_demo');
   const [trainerSnap, setTrainerSnap] = useState<TrainerSnapshot>(
@@ -415,17 +418,20 @@ export function CombatSandbox() {
           jointStiffnessScale: INITIAL_CONTROLS.jointStiffness,
           disarmThreshold: INITIAL_CONTROLS.disarmThreshold,
           observationLatencyMs: INITIAL_CONTROLS.observationLatencyMs,
+          physicsHz: 360,
         });
         if (cancelled) {
           world.dispose();
           return;
         }
         renderer = new CombatRenderer(container);
+        renderer.setForceVectorsVisible(INITIAL_CONTROLS.forceVectors);
         worldRef.current = world;
         rendererRef.current = renderer;
         setReady(true);
         document.body.dataset.state = 'playing';
 
+        const stepDt = world.getFixedDt();
         let lastTime = performance.now();
         let accumulator = 0;
         let lastHudSync = 0;
@@ -443,14 +449,14 @@ export function CombatSandbox() {
               timeScaleRef.current * renderer.getSlowMoMultiplier();
             accumulator += rawDt * effectiveScale;
 
-            const maxSubsteps = renderer.isSoftwareGl ? 24 : 12;
+            const maxSubsteps = renderer.isSoftwareGl ? 36 : 18;
             let steps = 0;
-            while (accumulator >= FIXED_DT && steps < maxSubsteps) {
+            while (accumulator >= stepDt && steps < maxSubsteps) {
               const events = world.stepPhysicsSubstep();
               if (events.length > 0) {
                 renderer.ingestCombatEvents(events);
               }
-              accumulator -= FIXED_DT;
+              accumulator -= stepDt;
               steps++;
             }
             if (steps >= maxSubsteps) {
@@ -678,6 +684,32 @@ export function CombatSandbox() {
       const next = !prev.bladeTrails;
       rendererRef.current?.setBladeTrailsVisible(next);
       return { ...prev, bladeTrails: next };
+    });
+  }, []);
+
+  const handleToggleFloatingTelemetry = useCallback(() => {
+    setControls((prev) => ({ ...prev, floatingTelemetry: !prev.floatingTelemetry }));
+  }, []);
+
+  const handleToggleHudBanners = useCallback(() => {
+    setControls((prev) => ({ ...prev, showHudBanners: !prev.showHudBanners }));
+  }, []);
+
+  const handleToggleBroadcastMode = useCallback(() => {
+    setBroadcastMode((prev) => {
+      const next = !prev;
+      if (next) {
+        setRlLabOpen(false);
+        rendererRef.current?.setDebugOverlay(false);
+        rendererRef.current?.setForceVectorsVisible(false);
+      } else {
+        setControls((cur) => {
+          rendererRef.current?.setDebugOverlay(cur.debugOverlay);
+          rendererRef.current?.setForceVectorsVisible(cur.forceVectors);
+          return cur;
+        });
+      }
+      return next;
     });
   }, []);
 
@@ -1016,7 +1048,7 @@ export function CombatSandbox() {
     [handleExitHighlight],
   );
 
-  // Global keyboard shortcuts (Space pause, R reset, H toggle dock, L toggle RL lab, M mute, 1-5 test maneuvers)
+  // Global keyboard shortcuts (Space pause, R reset, H clean broadcast mode, L toggle RL lab, M mute, 1-5 test maneuvers)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (
@@ -1031,7 +1063,7 @@ export function CombatSandbox() {
       } else if (e.code === 'KeyR') {
         handleResetBout();
       } else if (e.code === 'KeyH') {
-        setDockCollapsed((c) => !c);
+        handleToggleBroadcastMode();
       } else if (e.code === 'KeyL') {
         setRlLabOpen((o) => !o);
       } else if (e.code === 'KeyM') {
@@ -1050,7 +1082,15 @@ export function CombatSandbox() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [handleResetBout, handleToggleMute, handleTriggerManeuver]);
+  }, [
+    handleResetBout,
+    handleToggleBroadcastMode,
+    handleToggleMute,
+    handleTriggerManeuver,
+  ]);
+
+  const showFloatingTelemetry = controls.floatingTelemetry && !broadcastMode;
+  const showHud = controls.showHudBanners && !broadcastMode;
 
   return (
     <main
@@ -1061,6 +1101,8 @@ export function CombatSandbox() {
       data-arena={controls.arenaId}
       data-rl-gen={trainerSnap.generation}
       data-replay-active={activeReplay ? 'true' : 'false'}
+      data-broadcast-mode={broadcastMode ? 'true' : 'false'}
+      data-floating-telemetry={showFloatingTelemetry ? 'true' : 'false'}
     >
       {/* Dedicated isolated WebGL canvas mount container */}
       <div
@@ -1077,7 +1119,7 @@ export function CombatSandbox() {
               AEGIS PHYSICS COMBAT SANDBOX
             </span>
             <span className="font-mono text-xs text-slate-400">
-              Initializing 240Hz Rapier3D WASM &amp; Articulated Rigs...
+              Initializing 360Hz Rapier3D WASM &amp; Articulated Rigs...
             </span>
           </div>
         </div>
@@ -1094,101 +1136,128 @@ export function CombatSandbox() {
         </div>
       )}
 
-      {/* Projected 3D Floating Telemetry Callouts */}
-      <div className="pointer-events-none fixed inset-0 z-10 overflow-hidden">
-        {callouts
-          .filter((c) => c.visible)
-          .map((c) => (
-            <div
-              key={c.id}
-              style={{
-                transform: `translate3d(${Math.round(c.x)}px, ${Math.round(c.y)}px, 0) translate(-50%, -50%)`,
-                opacity: c.opacity,
-              }}
-              className={`absolute left-0 top-0 whitespace-nowrap rounded border px-2 py-0.5 font-mono text-[11px] font-semibold shadow-md ${calloutColorClass(c.type)}`}
-            >
-              {c.label}
-            </div>
-          ))}
-      </div>
+      {/* Projected 3D Floating Telemetry Callouts (max 2, compact, toggleable & hidden in Broadcast Mode) */}
+      {showFloatingTelemetry && (
+        <div
+          data-testid="floating-telemetry-layer"
+          className="pointer-events-none fixed inset-0 z-10 overflow-hidden"
+        >
+          {callouts
+            .filter((c) => c.visible)
+            .map((c) => (
+              <div
+                key={c.id}
+                style={{
+                  transform: `translate3d(${Math.round(c.x)}px, ${Math.round(c.y)}px, 0) translate(-50%, -50%)`,
+                  opacity: c.opacity,
+                }}
+                className={`absolute left-0 top-0 whitespace-nowrap rounded border px-1.5 py-0.5 font-mono text-[10px] font-semibold shadow-sm ${calloutColorClass(c.type)}`}
+              >
+                {c.label}
+              </div>
+            ))}
+        </div>
+      )}
 
       {/* Top Scoreboard & Bout Banner */}
-      <ScoreboardHUD
-        hud={hud}
-        paused={paused}
-        muted={muted}
-        rlLabOpen={rlLabOpen}
-        rlTraining={trainerSnap.isRunning}
-        rlGeneration={trainerSnap.generation}
-        onTogglePause={() => setPaused((p) => !p)}
-        onResetBout={handleResetBout}
-        onToggleMute={handleToggleMute}
-        onToggleRlLab={() => setRlLabOpen((o) => !o)}
-      />
+      {showHud && (
+        <ScoreboardHUD
+          hud={hud}
+          paused={paused}
+          muted={muted}
+          rlLabOpen={rlLabOpen}
+          rlTraining={trainerSnap.isRunning}
+          rlGeneration={trainerSnap.generation}
+          onTogglePause={() => setPaused((p) => !p)}
+          onResetBout={handleResetBout}
+          onToggleMute={handleToggleMute}
+          onToggleRlLab={() => setRlLabOpen((o) => !o)}
+        />
+      )}
 
       {/* Collapsible Right-Side Micro-RL Emergence Lab, League & Highlight Theater Drawer */}
-      <TrainingPanel
-        open={rlLabOpen}
-        onClose={() => setRlLabOpen(false)}
-        snapshot={trainerSnap}
-        watchMode={watchMode}
-        onChangeWatchMode={handleChangeWatchMode}
-        onStart={handleStartTraining}
-        onPause={handlePauseTraining}
-        onResetBrain={handleResetBrain}
-        onSaveSession={handleSaveSession}
-        savedSession={savedSession}
-        onResumeSavedSession={handleResumeSavedSession}
-        onDismissSavedSession={() => setSavedSession(null)}
-        onUpdateConfig={handleUpdateTrainerConfig}
-        onExportJSON={handleExportJSON}
-        onImportJSON={handleImportJSON}
-        onRunProbe={handleRunProbe}
-        onRunStressTest={handleRunStressTest}
-        savedFighters={savedFighters}
-        tournamentMatrix={tournamentMatrix}
-        onSaveChampionToLibrary={handleSaveChampionToLibrary}
-        onLoadFighterFromLibrary={handleLoadFighterFromLibrary}
-        onDeleteFighterFromLibrary={handleDeleteFighterFromLibrary}
-        onRunTournament={handleRunTournament}
-        highlights={highlights}
-        activeReplay={activeReplay}
-        paused={paused}
-        timeScale={controls.timeScale}
-        cameraMode={controls.cameraMode}
-        isRecordingClip={isRecordingClip}
-        onPlayHighlight={handlePlayHighlight}
-        onRestartHighlight={handleRestartHighlight}
-        onExitHighlight={handleExitHighlight}
-        onTogglePause={() => setPaused((p) => !p)}
-        onChangeTimeScale={handleChangeTimeScale}
-        onChangeCameraMode={handleChangeCameraMode}
-        onToggleRecordClip={handleToggleRecordClip}
-        onDeleteHighlight={handleDeleteHighlight}
-      />
+      {!broadcastMode && (
+        <TrainingPanel
+          open={rlLabOpen}
+          onClose={() => setRlLabOpen(false)}
+          snapshot={trainerSnap}
+          watchMode={watchMode}
+          onChangeWatchMode={handleChangeWatchMode}
+          onStart={handleStartTraining}
+          onPause={handlePauseTraining}
+          onResetBrain={handleResetBrain}
+          onSaveSession={handleSaveSession}
+          savedSession={savedSession}
+          onResumeSavedSession={handleResumeSavedSession}
+          onDismissSavedSession={() => setSavedSession(null)}
+          onUpdateConfig={handleUpdateTrainerConfig}
+          onExportJSON={handleExportJSON}
+          onImportJSON={handleImportJSON}
+          onRunProbe={handleRunProbe}
+          onRunStressTest={handleRunStressTest}
+          savedFighters={savedFighters}
+          tournamentMatrix={tournamentMatrix}
+          onSaveChampionToLibrary={handleSaveChampionToLibrary}
+          onLoadFighterFromLibrary={handleLoadFighterFromLibrary}
+          onDeleteFighterFromLibrary={handleDeleteFighterFromLibrary}
+          onRunTournament={handleRunTournament}
+          highlights={highlights}
+          activeReplay={activeReplay}
+          paused={paused}
+          timeScale={controls.timeScale}
+          cameraMode={controls.cameraMode}
+          isRecordingClip={isRecordingClip}
+          onPlayHighlight={handlePlayHighlight}
+          onRestartHighlight={handleRestartHighlight}
+          onExitHighlight={handleExitHighlight}
+          onTogglePause={() => setPaused((p) => !p)}
+          onChangeTimeScale={handleChangeTimeScale}
+          onChangeCameraMode={handleChangeCameraMode}
+          onToggleRecordClip={handleToggleRecordClip}
+          onDeleteHighlight={handleDeleteHighlight}
+        />
+      )}
 
       {/* Unified Collapsible Bottom Control Dock */}
-      <ControlDock
-        state={controls}
-        collapsed={dockCollapsed}
-        rlLabOpen={rlLabOpen}
-        onToggleCollapse={() => setDockCollapsed((c) => !c)}
-        onChangeRuleset={handleChangeRuleset}
-        onChangeArena={handleChangeArena}
-        onChangeRedLoadout={handleChangeRedLoadout}
-        onChangeBlueLoadout={handleChangeBlueLoadout}
-        onResetBout={handleResetBout}
-        onChangeTimeScale={handleChangeTimeScale}
-        onChangeJointStiffness={handleChangeJointStiffness}
-        onChangeDisarmThreshold={handleChangeDisarmThreshold}
-        onChangeObservationLatency={handleChangeObservationLatency}
-        onToggleDebugOverlay={handleToggleDebugOverlay}
-        onToggleForceVectors={handleToggleForceVectors}
-        onToggleBladeTrails={handleToggleBladeTrails}
-        onChangeCameraMode={handleChangeCameraMode}
-        onToggleRedManualOnly={handleToggleRedManualOnly}
-        onTriggerManeuver={handleTriggerManeuver}
-      />
+      {!broadcastMode && (
+        <ControlDock
+          state={controls}
+          collapsed={dockCollapsed}
+          broadcastMode={broadcastMode}
+          rlLabOpen={rlLabOpen}
+          onToggleCollapse={() => setDockCollapsed((c) => !c)}
+          onChangeRuleset={handleChangeRuleset}
+          onChangeArena={handleChangeArena}
+          onChangeRedLoadout={handleChangeRedLoadout}
+          onChangeBlueLoadout={handleChangeBlueLoadout}
+          onResetBout={handleResetBout}
+          onChangeTimeScale={handleChangeTimeScale}
+          onChangeJointStiffness={handleChangeJointStiffness}
+          onChangeDisarmThreshold={handleChangeDisarmThreshold}
+          onChangeObservationLatency={handleChangeObservationLatency}
+          onToggleDebugOverlay={handleToggleDebugOverlay}
+          onToggleForceVectors={handleToggleForceVectors}
+          onToggleBladeTrails={handleToggleBladeTrails}
+          onToggleFloatingTelemetry={handleToggleFloatingTelemetry}
+          onToggleHudBanners={handleToggleHudBanners}
+          onToggleBroadcastMode={handleToggleBroadcastMode}
+          onChangeCameraMode={handleChangeCameraMode}
+          onToggleRedManualOnly={handleToggleRedManualOnly}
+          onTriggerManeuver={handleTriggerManeuver}
+        />
+      )}
+
+      {/* Subtle corner restore button when Clean Broadcast Mode is active */}
+      {broadcastMode && (
+        <button
+          type="button"
+          data-testid="btn-exit-broadcast"
+          onClick={handleToggleBroadcastMode}
+          className="fixed bottom-3 right-3 z-30 rounded border border-white/15 bg-[#12161d]/75 px-2.5 py-1 font-mono text-[11px] text-slate-300 opacity-50 hover:opacity-100 transition-opacity cursor-pointer"
+        >
+          Press H · Show UI
+        </button>
+      )}
     </main>
   );
 }

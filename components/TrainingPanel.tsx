@@ -16,12 +16,12 @@ import {
   X,
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import type { CameraMode } from '../render/CombatRenderer';
-import type { HighlightReplayPacket } from '../rl/highlights';
+import type { CameraMode } from '../src/render/CombatRenderer';
+import type { HighlightReplayPacket } from '../src/rl/highlights';
 import type {
   TournamentEntrant,
   TournamentPayoffMatrix,
-} from '../rl/trainer/tournament';
+} from '../src/rl/trainer/tournament';
 import type {
   CurriculumMode,
   GenerationMetrics,
@@ -29,9 +29,9 @@ import type {
   TrainerConfig,
   TrainerSnapshot,
   WatchLiveMode,
-} from '../rl/trainer/types';
-import { getArena } from '../sim/arenas';
-import type { StoredFighterRecord, StoredSessionRecord } from '../storage/db';
+} from '../src/rl/trainer/types';
+import { getArena } from '../src/sim/arenas';
+import type { StoredFighterRecord, StoredSessionRecord } from '../src/storage/db';
 import { HighlightPanel } from './HighlightPanel';
 import { TournamentPanel } from './TournamentPanel';
 

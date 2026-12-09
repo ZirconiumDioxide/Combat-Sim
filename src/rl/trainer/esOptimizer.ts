@@ -374,6 +374,9 @@ export class ESTrainer {
   }
 
   private createWorkerInstance(): Worker {
+    if (typeof Worker === 'undefined') {
+      throw new Error('Web Workers are not available in this runtime environment.');
+    }
     const worker = new Worker(new URL('./evalWorker.ts', import.meta.url), {
       type: 'module',
     });

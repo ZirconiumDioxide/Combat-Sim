@@ -33,6 +33,8 @@ export interface SandboxControlsState {
   debugOverlay: boolean;
   forceVectors: boolean;
   bladeTrails: boolean;
+  floatingTelemetry: boolean;
+  showHudBanners: boolean;
   cameraMode: CameraMode;
   redManualOnly: boolean;
 }
@@ -40,6 +42,7 @@ export interface SandboxControlsState {
 interface ControlDockProps {
   state: SandboxControlsState;
   collapsed: boolean;
+  broadcastMode: boolean;
   rlLabOpen?: boolean;
   onToggleCollapse: () => void;
   onChangeRuleset: (id: RulesetId) => void;
@@ -54,6 +57,9 @@ interface ControlDockProps {
   onToggleDebugOverlay: () => void;
   onToggleForceVectors: () => void;
   onToggleBladeTrails: () => void;
+  onToggleFloatingTelemetry: () => void;
+  onToggleHudBanners: () => void;
+  onToggleBroadcastMode: () => void;
   onChangeCameraMode: (mode: CameraMode) => void;
   onToggleRedManualOnly: () => void;
   onTriggerManeuver: (maneuver: ManualManeuverId) => void;
@@ -64,6 +70,7 @@ type DockTab = 'matchup' | 'physics' | 'testrig';
 export function ControlDock({
   state,
   collapsed,
+  broadcastMode,
   rlLabOpen = false,
   onToggleCollapse,
   onChangeRuleset,
@@ -78,6 +85,9 @@ export function ControlDock({
   onToggleDebugOverlay,
   onToggleForceVectors,
   onToggleBladeTrails,
+  onToggleFloatingTelemetry,
+  onToggleHudBanners,
+  onToggleBroadcastMode,
   onChangeCameraMode,
   onToggleRedManualOnly,
   onTriggerManeuver,
@@ -171,7 +181,7 @@ export function ControlDock({
 
             <div className="flex items-center gap-3">
               <span className="hidden sm:inline text-[11px] text-slate-400">
-                1–5 Test Swings · Space Pause · R Reset · H Dock
+                1–5 Test Swings · Space Pause · R Reset · H Clean UI
               </span>
               <button
                 type="button"
@@ -367,43 +377,70 @@ export function ControlDock({
                   </div>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-white/8">
+                <div className="flex flex-wrap items-center gap-2 pt-1.5 border-t border-white/8">
+                  <label className="flex items-center gap-1.5 rounded border border-white/12 bg-[#1f2530] px-2.5 py-1.5 text-xs font-medium text-slate-200 hover:border-white/25 cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      data-testid="toggle-floating-telemetry"
+                      checked={state.floatingTelemetry}
+                      onChange={onToggleFloatingTelemetry}
+                      className="h-3.5 w-3.5 accent-amber-400 cursor-pointer"
+                    />
+                    <span>Floating Hit Telemetry</span>
+                  </label>
+                  <label className="flex items-center gap-1.5 rounded border border-white/12 bg-[#1f2530] px-2.5 py-1.5 text-xs font-medium text-slate-200 hover:border-white/25 cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      data-testid="toggle-hud-banners"
+                      checked={state.showHudBanners}
+                      onChange={onToggleHudBanners}
+                      className="h-3.5 w-3.5 accent-amber-400 cursor-pointer"
+                    />
+                    <span>Top HUD Banners</span>
+                  </label>
+                  <label className="flex items-center gap-1.5 rounded border border-white/12 bg-[#1f2530] px-2.5 py-1.5 text-xs font-medium text-slate-200 hover:border-white/25 cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      data-testid="toggle-debug-overlay"
+                      checked={state.debugOverlay}
+                      onChange={onToggleDebugOverlay}
+                      className="h-3.5 w-3.5 accent-sky-400 cursor-pointer"
+                    />
+                    <span>Debug Overlays</span>
+                  </label>
+                  <label className="flex items-center gap-1.5 rounded border border-white/12 bg-[#1f2530] px-2.5 py-1.5 text-xs font-medium text-slate-200 hover:border-white/25 cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      data-testid="toggle-force-vectors"
+                      checked={state.forceVectors}
+                      onChange={onToggleForceVectors}
+                      className="h-3.5 w-3.5 accent-amber-400 cursor-pointer"
+                    />
+                    <span>Force Vectors</span>
+                  </label>
+                  <label className="flex items-center gap-1.5 rounded border border-white/12 bg-[#1f2530] px-2.5 py-1.5 text-xs font-medium text-slate-200 hover:border-white/25 cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      data-testid="toggle-blade-trails"
+                      checked={state.bladeTrails}
+                      onChange={onToggleBladeTrails}
+                      className="h-3.5 w-3.5 accent-amber-300 cursor-pointer"
+                    />
+                    <span>Blade Trails</span>
+                  </label>
                   <button
                     type="button"
-                    aria-pressed={state.debugOverlay}
-                    onClick={onToggleDebugOverlay}
-                    className={`flex items-center gap-1.5 rounded border px-3 py-1.5 text-xs font-medium whitespace-nowrap transition-colors cursor-pointer ${
-                      state.debugOverlay
-                        ? 'border-sky-400/60 bg-sky-500/20 text-sky-200'
-                        : 'border-white/12 bg-[#1f2530] text-slate-300 hover:text-white'
+                    data-testid="toggle-broadcast-mode"
+                    aria-pressed={broadcastMode}
+                    onClick={onToggleBroadcastMode}
+                    className={`ml-auto flex items-center gap-1.5 rounded border px-3 py-1.5 text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer ${
+                      broadcastMode
+                        ? 'border-emerald-400/60 bg-emerald-500/20 text-emerald-200'
+                        : 'border-white/14 bg-[#232934] text-slate-200 hover:bg-amber-500 hover:text-[#121417]'
                     }`}
                   >
                     <Eye className="h-3.5 w-3.5" />
-                    <span>Debug Overlay (Heightmap &amp; Joints)</span>
-                  </button>
-                  <button
-                    type="button"
-                    aria-pressed={state.forceVectors}
-                    onClick={onToggleForceVectors}
-                    className={`rounded border px-3 py-1.5 text-xs font-medium whitespace-nowrap transition-colors cursor-pointer ${
-                      state.forceVectors
-                        ? 'border-amber-400/60 bg-amber-500/20 text-amber-200'
-                        : 'border-white/12 bg-[#1f2530] text-slate-300 hover:text-white'
-                    }`}
-                  >
-                    Contact Force Vectors
-                  </button>
-                  <button
-                    type="button"
-                    aria-pressed={state.bladeTrails}
-                    onClick={onToggleBladeTrails}
-                    className={`rounded border px-3 py-1.5 text-xs font-medium whitespace-nowrap transition-colors cursor-pointer ${
-                      state.bladeTrails
-                        ? 'border-amber-300/60 bg-amber-400/20 text-amber-100'
-                        : 'border-white/12 bg-[#1f2530] text-slate-300 hover:text-white'
-                    }`}
-                  >
-                    Blade Edge Trails
+                    <span>Clean Broadcast Mode [H]</span>
                   </button>
                 </div>
               </div>

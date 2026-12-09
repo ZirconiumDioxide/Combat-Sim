@@ -20,6 +20,7 @@ import {
   buildArenaGroup,
   buildDynamicPropGroup,
   buildLimbGroup,
+  buildMaceGroup,
   buildShieldGroup,
   buildSpearGroup,
   buildSwordGroup,
@@ -322,16 +323,24 @@ export class CombatRenderer {
         if (first !== undefined) this.seenEventIds.delete(first);
       }
 
-      // Floating 3D-projected physics telemetry callout
+      // Compact 3D-projected physics telemetry callout:
+      // Offset upward (+0.44m) & slightly outward laterally so blades remain unobstructed,
+      // capped at max 2 simultaneous callouts with a crisp ~0.7s fade.
+      const latX = Number.isFinite(ev.normal.x) ? ev.normal.x * 0.22 : 0;
+      const latZ = Number.isFinite(ev.normal.z) ? ev.normal.z * 0.22 : 0;
       this.callouts.push({
         id: ev.id,
         label: ev.label,
         type: ev.type,
-        worldPos: new THREE.Vector3(ev.position.x, ev.position.y + 0.16, ev.position.z),
+        worldPos: new THREE.Vector3(
+          ev.position.x + latX,
+          ev.position.y + 0.44,
+          ev.position.z + latZ,
+        ),
         age: 0,
-        maxAge: ev.heavy ? 1.75 : 1.3,
+        maxAge: ev.heavy ? 0.78 : 0.65,
       });
-      if (this.callouts.length > 10) {
+      while (this.callouts.length > 2) {
         this.callouts.shift();
       }
 
@@ -410,7 +419,9 @@ export class CombatRenderer {
           meshGroup =
             bodySnap.weaponPreset === 'spear'
               ? buildSpearGroup(bodySnap, this.palette)
-              : buildSwordGroup(bodySnap, this.palette);
+              : bodySnap.weaponPreset === 'mace'
+                ? buildMaceGroup(bodySnap, this.palette)
+                : buildSwordGroup(bodySnap, this.palette);
         } else if (bodySnap.kind === 'weapon_shield') {
           meshGroup = buildShieldGroup(bodySnap, this.palette);
         } else {

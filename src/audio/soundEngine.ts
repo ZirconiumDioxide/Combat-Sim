@@ -151,7 +151,11 @@ export class ProceduralSoundEngine {
     }
 
     if (ev.type === 'BLUNT') {
-      if (ev.label.includes('PROP') || ev.label.includes('SHAFT')) {
+      if (ev.label.includes('MACE')) {
+        // Heavy flanged mace anti-armor crunch: sub-bass shock + low metallic plate dent
+        this.playImpactThud(ctx, now, 118, 34, 0.19 * impScale, 0.24);
+        this.playMetallicChord(ctx, now, [310, 615, 1190], 0.095 * impScale, 0.22);
+      } else if (ev.label.includes('PROP') || ev.label.includes('SHAFT')) {
         // Hollow woody knock / crate clatter
         this.playMetallicChord(ctx, now, [210, 345, 580], 0.12 * impScale, 0.15);
       } else {

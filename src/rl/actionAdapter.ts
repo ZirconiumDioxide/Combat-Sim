@@ -109,8 +109,8 @@ export class ActionAdapter {
     const shoulderYaw = 0.1 + s[7] * 0.72; // [-0.62, +0.82]
     const shoulderRoll = s[8] * 0.72; // [-0.72, +0.72]
     const elbowFlex = -1.12 + s[9] * 1.02; // [-2.14, -0.10]
-    const wristPitch = 0.45 + s[10] * 0.9; // [-0.45, +1.35]
-    const wristRoll = s[11] * 1.45; // [-1.45, +1.45] controls true edge vs flat!
+    const wristPitch = clamp(0.18 + s[10] * 0.67, -0.85, 0.85); // [-0.85, +0.85]
+    const wristRoll = clamp(s[11] * 1.3, -1.3, 1.3); // [-1.3, +1.3] controls true edge vs flat!
 
     // 3. Continuous secondary / off-hand arm control (boxing jab, buckler guard, balance)
     const offShoulderPitch = -1.05 + s[12] * 0.8;
@@ -163,6 +163,8 @@ export class ActionAdapter {
           damping: 6,
         },
       },
+      wristPitch,
+      wristRoll,
       intentLabel: 'Neural Policy',
       isAttacking,
       attackPhase: isAttacking ? 'active' : 'idle',

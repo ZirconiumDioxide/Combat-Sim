@@ -93,7 +93,7 @@ export class PassiveSparringBot implements AgentController {
     const dz = obs.entities.opponentPelvisPos.z - obs.proprio.pelvisPos.z;
     const dist = Math.max(0.01, Math.hypot(dx, dz));
     const spec = getWeaponSpec(obs.weaponPreset);
-    const desired = spec.optimalRange * 1.02;
+    const desired = spec.optimalRange * 1.16;
     const speed = clamp((dist - desired) * 0.75, -0.5, 0.75);
     base.moveVelocityXZ = { x: (dx / dist) * speed, y: 0, z: (dz / dist) * speed };
     base.intentLabel = 'Passive Bot';

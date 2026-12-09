@@ -53,6 +53,7 @@ export type WeaponPresetId =
   | 'longsword'
   | 'spear'
   | 'sword_buckler'
+  | 'mace'
   | 'unarmed';
 
 export type RulesetId =
@@ -113,6 +114,8 @@ export interface WeaponSpec {
   crossguardWidth: number;
   centerOfMassY: number;
   isBladed: boolean;
+  isBluntWeapon?: boolean;
+  armorPenetration?: number;
   isTwoHanded: boolean;
   isPolearm?: boolean;
   shaftLength?: number;
@@ -240,6 +243,8 @@ export interface Action {
   torsoLeanPitch: number;
   torsoTwistYaw: number;
   jointTargets: Partial<Record<JointName, JointTarget>>;
+  wristPitch?: number;
+  wristRoll?: number;
   intentLabel: string;
   isAttacking: boolean;
   attackPhase: 'idle' | 'windup' | 'active' | 'recovery';
@@ -316,6 +321,8 @@ export interface SimConfig {
   disarmThreshold: number;
   observationLatencyMs: number;
   seed: number;
+  /** Optional physics substep rate in Hz (default 240 for headless RL/tests; 360 for live interactive rendering) */
+  physicsHz?: number;
   floorFrictionOverride?: number;
   weaponMassScale?: number;
 }

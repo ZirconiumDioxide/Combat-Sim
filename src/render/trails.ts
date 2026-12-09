@@ -6,7 +6,7 @@ import * as THREE from 'three';
 import { getWeaponSpec } from '../sim/equipment';
 import type { BodyTransformSnapshot, FighterId } from '../sim/types';
 
-const MAX_SAMPLES = 22;
+const MAX_SAMPLES = 14;
 
 interface TrailSample {
   tip: THREE.Vector3;
@@ -61,7 +61,7 @@ class SingleBladeRibbon {
     this.material = new THREE.MeshBasicMaterial({
       vertexColors: true,
       transparent: true,
-      opacity: 0.82,
+      opacity: 0.48,
       blending: THREE.AdditiveBlending,
       side: THREE.DoubleSide,
       depthWrite: false,
@@ -87,7 +87,7 @@ class SingleBladeRibbon {
     }
 
     const spec = getWeaponSpec(snap.weaponPreset);
-    if (!spec.isBladed) {
+    if (!spec.isBladed && !spec.isBluntWeapon) {
       this.clear();
       return { tipSpeed: 0 };
     }
@@ -101,11 +101,15 @@ class SingleBladeRibbon {
       const tipY = 0.31 + shaftLen * 0.5 + headLen;
       this.tmpTipLocal.set(0, tipY, 0);
       this.tmpBaseLocal.set(0, tipY - headLen * 1.15, 0);
+    } else if (spec.isBluntWeapon) {
+      // Heavy flanged macehead swing arc
+      this.tmpTipLocal.set(0, 0.58, 0);
+      this.tmpBaseLocal.set(0, 0.42, 0);
     } else {
       const guardY = spec.hiltLength * 0.35;
       const tipY = guardY + spec.bladeLength;
       this.tmpTipLocal.set(0, tipY, 0.02);
-      this.tmpBaseLocal.set(0, guardY + spec.bladeLength * 0.42, 0.02);
+      this.tmpBaseLocal.set(0, guardY + spec.bladeLength * 0.62, 0.02);
     }
 
     this.tmpTipWorld.copy(this.tmpTipLocal).applyQuaternion(this.tmpQuat).add(this.tmpPos);
@@ -132,7 +136,9 @@ class SingleBladeRibbon {
       axialAlignment = Math.max(0, this.tmpVel.dot(this.tmpAxisWorld));
     }
 
-    const lethalQuality = Math.max(edgeAlignment, spec.isPolearm ? axialAlignment : axialAlignment * 0.85);
+    const lethalQuality = spec.isBluntWeapon
+      ? 0.72
+      : Math.max(edgeAlignment, spec.isPolearm ? axialAlignment : axialAlignment * 0.85);
     const speedFactor = THREE.MathUtils.clamp((tipSpeed - 1.6) / 6.5, 0, 1);
 
     let r: number;

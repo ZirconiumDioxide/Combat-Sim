@@ -6,6 +6,7 @@ import type {
   Action,
   AgentController,
   GuardPoseId,
+  JointName,
   JointTarget,
   ManualManeuverId,
   Observation,
@@ -335,6 +336,7 @@ export class ScriptedFighterController implements AgentController {
   private strafeDir = 1;
   private strafeTimer = 1.6;
   private standingOnly: boolean;
+  private smoothedJoints: Partial<Record<JointName, { x: number; y: number; z: number }>> = {};
 
   constructor(seed = 42, standingOnly = false) {
     this.seed = seed;
@@ -350,6 +352,26 @@ export class ScriptedFighterController implements AgentController {
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   }
 
+  private slewLimitJoints(
+    targets: Partial<Record<JointName, JointTarget>>,
+    dt: number,
+    maxRadPerSec: number,
+  ): Partial<Record<JointName, JointTarget>> {
+    const maxStep = Math.max(0.05, maxRadPerSec * dt);
+    const out: Partial<Record<JointName, JointTarget>> = {};
+    for (const key of Object.keys(targets) as JointName[]) {
+      const target = targets[key];
+      if (!target) continue;
+      const prev = this.smoothedJoints[key] ?? { x: 0, y: 0, z: 0 };
+      const nx = prev.x + clamp(target.eulerXYZ.x - prev.x, -maxStep, maxStep);
+      const ny = prev.y + clamp(target.eulerXYZ.y - prev.y, -maxStep, maxStep);
+      const nz = prev.z + clamp(target.eulerXYZ.z - prev.z, -maxStep, maxStep);
+      this.smoothedJoints[key] = { x: nx, y: ny, z: nz };
+      out[key] = { ...target, eulerXYZ: { x: nx, y: ny, z: nz } };
+    }
+    return out;
+  }
+
   public reset(): void {
     this.rngState = this.seed >>> 0;
     this.guardIndex = Math.abs(this.seed) % 4;
@@ -360,6 +382,7 @@ export class ScriptedFighterController implements AgentController {
     this.parryTimer = 0;
     this.strafeDir = this.seed % 2 === 0 ? 1 : -1;
     this.strafeTimer = 1.4 + this.rand() * 1.2;
+    this.smoothedJoints = {};
   }
 
   public decide(obs: Observation, dt: number): Action {
@@ -377,14 +400,18 @@ export class ScriptedFighterController implements AgentController {
       : ['vom_tag', 'pflug', 'ochs', 'alber'];
 
     if (this.standingOnly || !obs.entities.opponentAlive) {
-      const guard = guards[0];
+      const guard = guards[1] ?? guards[0];
       return {
         moveVelocityXZ: { x: 0, y: 0, z: 0 },
         facingYaw,
         pelvisHeightOffset: 0,
         torsoLeanPitch: 0.05,
         torsoTwistYaw: 0,
-        jointTargets: makeGuardJoints(guard, unarmed, spec.hasShield),
+        jointTargets: this.slewLimitJoints(
+          makeGuardJoints(guard, unarmed, spec.hasShield),
+          dt,
+          5.5,
+        ),
         intentLabel: this.standingOnly ? 'Balanced Stance' : 'Bout Pause',
         isAttacking: false,
         attackPhase: 'idle',
@@ -447,7 +474,11 @@ export class ScriptedFighterController implements AgentController {
         pelvisHeightOffset: -0.04,
         torsoLeanPitch: 0.04,
         torsoTwistYaw: -0.15,
-        jointTargets: makeGuardJoints('parry_high', unarmed, spec.hasShield),
+        jointTargets: this.slewLimitJoints(
+          makeGuardJoints('parry_high', unarmed, spec.hasShield),
+          dt,
+          9.5,
+        ),
         intentLabel: 'Reactive Parry',
         isAttacking: false,
         attackPhase: 'idle',
@@ -477,6 +508,7 @@ export class ScriptedFighterController implements AgentController {
         this.attackCooldown = 0.45 + this.rand() * 0.55;
       }
 
+      const attackSlewRate = phase === 'active' ? 15.5 : phase === 'windup' ? 8.5 : 6.5;
       return {
         moveVelocityXZ: {
           x: dirX * pose.lungeSpeed + centerPullX,
@@ -487,7 +519,7 @@ export class ScriptedFighterController implements AgentController {
         pelvisHeightOffset: phase === 'active' ? -0.05 : 0,
         torsoLeanPitch: pose.torsoLeanPitch,
         torsoTwistYaw: pose.torsoTwistYaw,
-        jointTargets: pose.joints,
+        jointTargets: this.slewLimitJoints(pose.joints, dt, attackSlewRate),
         intentLabel: pose.label,
         isAttacking: phase === 'windup' || phase === 'active',
         attackPhase: phase,
@@ -509,6 +541,9 @@ export class ScriptedFighterController implements AgentController {
       } else if (spec.isPolearm) {
         // Polearms excel at mid/long-range axial thrusts, with occasional heavy sweeping cuts
         this.activeAttack = r < 0.72 ? 'thrust' : r < 0.88 ? 'diagonal_cut' : 'shove';
+      } else if (spec.isBluntWeapon) {
+        // Flanged war mace favors crushing overhead & diagonal blows against armored opponents
+        this.activeAttack = r < 0.55 ? 'overhead_cut' : r < 0.88 ? 'diagonal_cut' : 'shove';
       } else if (obs.rulesetId === 'hema_harnischfechten') {
         // Armored ruleset prefers thrusts to gaps & heavy shoves, with occasional cuts to test deflection
         this.activeAttack = r < 0.5 ? 'thrust' : r < 0.75 ? 'shove' : 'overhead_cut';
@@ -532,7 +567,11 @@ export class ScriptedFighterController implements AgentController {
       pelvisHeightOffset: -0.02,
       torsoLeanPitch: 0.08,
       torsoTwistYaw: 0,
-      jointTargets: makeGuardJoints(currentGuard, unarmed, spec.hasShield),
+      jointTargets: this.slewLimitJoints(
+        makeGuardJoints(currentGuard, unarmed, spec.hasShield),
+        dt,
+        5.5,
+      ),
       intentLabel: `Guard: ${currentGuard.replace('_', ' ')}`,
       isAttacking: false,
       attackPhase: 'idle',

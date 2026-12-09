@@ -11,6 +11,8 @@ export interface BladeHitInput {
   contactImpulse: number;
   isBladed: boolean;
   isSpearhead?: boolean;
+  isMaceHead?: boolean;
+  armorPenetration?: number;
   isShaft?: boolean;
   bodyPart: BodyPartName;
   partDamageMultiplier: number;
@@ -207,7 +209,55 @@ export function evaluateCombatHit(input: BladeHitInput): HitEvaluationResult {
     };
   }
 
-  // 2. Unarmed / Blunt Impact (Boxing gloves, shield bash, pommel shove)
+  // 2. Heavy Flanged War Mace: high blunt armor penetration & concussive stagger through plate!
+  if (input.isMaceHead) {
+    const effectiveImpulse = Math.max(input.contactImpulse, impactSpeed * 2.35);
+    if (impactSpeed < 1.9 && effectiveImpulse < 4.5) {
+      return {
+        hitType: 'BLUNT',
+        damage: 0,
+        staggerDuration: 0,
+        staggerStiffnessFactor: 1,
+        impactSpeed,
+        edgeAlignment: 0,
+        axialAlignment: 0,
+        impulse: effectiveImpulse,
+        label: 'GRAZE (0 dmg)',
+        heavy: false,
+        isScoringHit: false,
+      };
+    }
+
+    const penetration = Math.max(0, Math.min(1, input.armorPenetration ?? 0.84));
+    const effectiveArmor = input.armorRating * (1 - penetration);
+    const armorMitigation = 1 - effectiveArmor;
+    const rawMace =
+      (11 + Math.max(0, impactSpeed - 1.9) * 5.2 + effectiveImpulse * 0.68) *
+      input.partDamageMultiplier *
+      input.ruleset.bluntLethality *
+      armorMitigation;
+
+    const damage = upperBodyBlocked
+      ? Math.min(6, rawMace * 0.3)
+      : Math.max(5, Math.min(68, rawMace));
+    const heavy = damage >= 18 || impactSpeed >= 5.2 || effectiveImpulse >= 12.0;
+
+    return {
+      hitType: 'BLUNT',
+      damage,
+      staggerDuration: heavy ? 0.58 : 0.34,
+      staggerStiffnessFactor: heavy ? 0.28 : 0.46,
+      impactSpeed,
+      edgeAlignment: 0,
+      axialAlignment: 0,
+      impulse: effectiveImpulse,
+      label: `MACE CRUSH ${effectiveImpulse.toFixed(1)} N·s | ${impactSpeed.toFixed(1)} m/s`,
+      heavy,
+      isScoringHit: !upperBodyBlocked && damage >= 11,
+    };
+  }
+
+  // 3. Unarmed / Blunt Impact (Boxing gloves, shield bash, pommel shove, wooden shaft)
   const effectiveImpulse = Math.max(input.contactImpulse, impactSpeed * 2.2);
   if (impactSpeed < MIN_BLUNT_SPEED && effectiveImpulse < 5.5) {
     return {

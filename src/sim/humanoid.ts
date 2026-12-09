@@ -1,4 +1,8 @@
-// Articulated 15-part biomechanical humanoid rig with PD torque actuation and bipedal balance
+// Articulated 15-part biomechanical humanoid rig with:
+// - Stiff 3-axis wrist PD control (tight pitch/roll + stiff zero-target ulnar/radial yaw)
+// - Inertia-scaled arm gains & analytical gravity compensation for crisp guard holds
+// - Contact-normal inward-torque arrest to eliminate blade-through-body clipping
+// - Ground-contact-gated locomotion & two-phase foot-planted stepping with 2-bone analytical leg IK
 
 import type RAPIER from '@dimforge/rapier3d-compat';
 import {
@@ -10,6 +14,8 @@ import {
   angleWrap,
   clamp,
   clampMagVec3,
+  crossVec3,
+  dotVec3,
   quatConjugate,
   quatDeltaRotationVector,
   quatFromEulerXYZ,
@@ -208,9 +214,9 @@ export const HUMANOID_JOINTS: JointSpec[] = [
     anchorParent: { x: 0, y: 0.095, z: 0 },
     anchorChild: { x: 0, y: -0.215, z: 0 },
     kind: 'spherical',
-    kp: 320,
-    kd: 26,
-    maxTorque: 260,
+    kp: 240,
+    kd: 14,
+    maxTorque: 240,
   },
   {
     name: 'neck',
@@ -259,7 +265,7 @@ export const HUMANOID_JOINTS: JointSpec[] = [
     kd: 4.5,
     maxTorque: 42,
   },
-  // Right Arm (dominant weapon arm: crisp high-bandwidth actuation)
+  // Right Arm (dominant weapon arm: inertia-scaled & gravity-compensated for zero flail)
   {
     name: 'shoulderR',
     parent: 'torso',
@@ -267,9 +273,9 @@ export const HUMANOID_JOINTS: JointSpec[] = [
     anchorParent: { x: -0.21, y: 0.175, z: 0 },
     anchorChild: { x: 0, y: 0.135, z: 0 },
     kind: 'spherical',
-    kp: 155,
-    kd: 12.5,
-    maxTorque: 155,
+    kp: 185,
+    kd: 16,
+    maxTorque: 185,
   },
   {
     name: 'elbowR',
@@ -280,9 +286,9 @@ export const HUMANOID_JOINTS: JointSpec[] = [
     kind: 'revolute',
     axis: { x: 1, y: 0, z: 0 },
     limits: [-2.45, 0.08],
-    kp: 115,
-    kd: 9.5,
-    maxTorque: 115,
+    kp: 145,
+    kd: 13,
+    maxTorque: 145,
   },
   {
     name: 'wristR',
@@ -291,9 +297,9 @@ export const HUMANOID_JOINTS: JointSpec[] = [
     anchorParent: { x: 0, y: -0.125, z: 0 },
     anchorChild: { x: 0, y: 0.045, z: 0 },
     kind: 'spherical',
-    kp: 78,
-    kd: 6.5,
-    maxTorque: 72,
+    kp: 125,
+    kd: 12,
+    maxTorque: 125,
   },
   // Left Leg
   {
@@ -303,9 +309,9 @@ export const HUMANOID_JOINTS: JointSpec[] = [
     anchorParent: { x: 0.105, y: -0.09, z: 0 },
     anchorChild: { x: 0, y: 0.19, z: 0 },
     kind: 'spherical',
-    kp: 240,
-    kd: 22,
-    maxTorque: 210,
+    kp: 220,
+    kd: 13,
+    maxTorque: 220,
   },
   {
     name: 'kneeL',
@@ -316,9 +322,9 @@ export const HUMANOID_JOINTS: JointSpec[] = [
     kind: 'revolute',
     axis: { x: 1, y: 0, z: 0 },
     limits: [-0.08, 2.35],
-    kp: 190,
-    kd: 18,
-    maxTorque: 175,
+    kp: 185,
+    kd: 11,
+    maxTorque: 185,
   },
   {
     name: 'ankleL',
@@ -327,9 +333,9 @@ export const HUMANOID_JOINTS: JointSpec[] = [
     anchorParent: { x: 0, y: -0.2, z: 0 },
     anchorChild: { x: 0, y: 0.036, z: -0.035 },
     kind: 'spherical',
-    kp: 95,
-    kd: 10,
-    maxTorque: 85,
+    kp: 85,
+    kd: 3.4,
+    maxTorque: 88,
   },
   // Right Leg
   {
@@ -339,9 +345,9 @@ export const HUMANOID_JOINTS: JointSpec[] = [
     anchorParent: { x: -0.105, y: -0.09, z: 0 },
     anchorChild: { x: 0, y: 0.19, z: 0 },
     kind: 'spherical',
-    kp: 240,
-    kd: 22,
-    maxTorque: 210,
+    kp: 220,
+    kd: 13,
+    maxTorque: 220,
   },
   {
     name: 'kneeR',
@@ -352,9 +358,9 @@ export const HUMANOID_JOINTS: JointSpec[] = [
     kind: 'revolute',
     axis: { x: 1, y: 0, z: 0 },
     limits: [-0.08, 2.35],
-    kp: 190,
-    kd: 18,
-    maxTorque: 175,
+    kp: 185,
+    kd: 11,
+    maxTorque: 185,
   },
   {
     name: 'ankleR',
@@ -363,13 +369,29 @@ export const HUMANOID_JOINTS: JointSpec[] = [
     anchorParent: { x: 0, y: -0.2, z: 0 },
     anchorChild: { x: 0, y: 0.036, z: -0.035 },
     kind: 'spherical',
-    kp: 95,
-    kd: 10,
-    maxTorque: 85,
+    kp: 85,
+    kd: 3.4,
+    maxTorque: 88,
   },
 ];
 
-export const STANDING_PELVIS_HEIGHT = 0.96;
+export const STANDING_PELVIS_HEIGHT = 0.94;
+
+// Tight anatomical dominant-wrist limits (eliminates flail/whip)
+export const WRIST_PITCH_LIMIT: readonly [number, number] = [-0.85, 0.85];
+export const WRIST_YAW_LIMIT: readonly [number, number] = [-0.35, 0.35];
+export const WRIST_ROLL_LIMIT: readonly [number, number] = [-1.3, 1.3];
+
+export interface FootworkState {
+  stanceFoot: 'left' | 'right';
+  stanceWorldPos: Vec3;
+  swingStartPos: Vec3;
+  swingTargetPos: Vec3;
+  swingProgress: number; // [0..1]
+  isStepping: boolean;
+  leftFootGrounded: boolean;
+  rightFootGrounded: boolean;
+}
 
 export interface HumanoidRig {
   fighterId: FighterId;
@@ -387,6 +409,12 @@ export interface HumanoidRig {
   isKnockedDown: boolean;
   facingYaw: number;
   walkPhase: number;
+  /** Short inward-torque dampener after hitting opponent armor/torso to stop blade clipping */
+  weaponArrestTimer: number;
+  /** Outward unit normal pointing FROM opponent INTO attacker's weapon */
+  weaponArrestNormal: Vec3;
+  /** Grounded two-phase stance vs. swing footwork controller state */
+  footwork: FootworkState;
   lastAction: Action;
 }
 
@@ -409,6 +437,35 @@ export function createDefaultAction(facingYaw: number): Action {
     isAttacking: false,
     attackPhase: 'idle',
     guardPose: 'pflug',
+  };
+}
+
+// Asymmetric fencing stance offsets in pelvis-heading local space (+Z forward, +X left)
+const STANCE_LEAD_LEFT_LOCAL: Vec3 = { x: 0.135, y: 0, z: 0.19 };
+const STANCE_REAR_RIGHT_LOCAL: Vec3 = { x: -0.145, y: 0, z: -0.19 };
+
+function computeInitialFootworkState(
+  spawnGroundPos: Vec3,
+  facingYaw: number,
+): FootworkState {
+  const yawQuat = quatFromEulerYXZ(facingYaw, 0, 0);
+  const leftWorld = addVec3(
+    { x: spawnGroundPos.x, y: spawnGroundPos.y + 0.036, z: spawnGroundPos.z },
+    rotateVec3ByQuat(STANCE_LEAD_LEFT_LOCAL, yawQuat),
+  );
+  const rightWorld = addVec3(
+    { x: spawnGroundPos.x, y: spawnGroundPos.y + 0.036, z: spawnGroundPos.z },
+    rotateVec3ByQuat(STANCE_REAR_RIGHT_LOCAL, yawQuat),
+  );
+  return {
+    stanceFoot: 'left',
+    stanceWorldPos: leftWorld,
+    swingStartPos: rightWorld,
+    swingTargetPos: rightWorld,
+    swingProgress: 0,
+    isStepping: false,
+    leftFootGrounded: true,
+    rightFootGrounded: true,
   };
 }
 
@@ -441,6 +498,9 @@ export function resetHumanoidInPlace(
     body.resetTorques(true);
   }
 
+  rig.colliders.footL.setFriction(1.55);
+  rig.colliders.footR.setFriction(1.55);
+
   rig.hp = rig.maxHp;
   rig.stamina = 100;
   rig.staggerTimer = 0;
@@ -449,6 +509,9 @@ export function resetHumanoidInPlace(
   rig.isKnockedDown = false;
   rig.facingYaw = facingYaw;
   rig.walkPhase = rig.fighterId === 'red' ? 0 : Math.PI;
+  rig.weaponArrestTimer = 0;
+  rig.weaponArrestNormal = { x: 0, y: 0, z: 0 };
+  rig.footwork = computeInitialFootworkState(spawnGroundPos, facingYaw);
   rig.lastAction = createDefaultAction(facingYaw);
 }
 
@@ -467,7 +530,6 @@ export function spawnHumanoid(
     z: spawnGroundPos.z,
   };
   const rootQuat = quatFromEulerYXZ(facingYaw, 0, 0);
-  const bodyGroups = getFighterBodyCollisionGroups(fighterId);
 
   const parts = {} as Record<BodyPartName, RAPIER.RigidBody>;
   const colliders = {} as Record<BodyPartName, RAPIER.Collider>;
@@ -480,15 +542,48 @@ export function spawnHumanoid(
     const bodyDesc = rapier.RigidBodyDesc.dynamic()
       .setTranslation(pos.x, pos.y, pos.z)
       .setRotation(rootQuat)
-      .setLinearDamping(0.35)
+      .setLinearDamping(0.32)
       .setAngularDamping(1.1)
       .setCanSleep(false);
 
-    if (spec.name === 'handR' || spec.name === 'handL' || spec.name === 'head') {
+    if (
+      spec.name === 'handR' ||
+      spec.name === 'handL' ||
+      spec.name === 'head' ||
+      spec.name === 'torso'
+    ) {
       bodyDesc.setCcdEnabled(true);
     }
 
     const body = world.createRigidBody(bodyDesc);
+    if (
+      spec.name === 'upperArmR' ||
+      spec.name === 'lowerArmR' ||
+      spec.name === 'handR' ||
+      spec.name === 'upperArmL' ||
+      spec.name === 'lowerArmL' ||
+      spec.name === 'handL' ||
+      spec.name === 'footL' ||
+      spec.name === 'footR'
+    ) {
+      // Realistic musculoskeletal rotational inertia floor prevents thin-capsule/box axial spin
+      // instabilities under crisp 240Hz/360Hz shoulder/elbow/wrist/ankle PD servos
+      const iFloor =
+        spec.name === 'upperArmR' || spec.name === 'upperArmL'
+          ? 0.058
+          : spec.name === 'lowerArmR' || spec.name === 'lowerArmL'
+            ? 0.044
+            : spec.name === 'footL' || spec.name === 'footR'
+              ? 0.028
+              : 0.034;
+      body.setAdditionalMassProperties(
+        0.04,
+        { x: 0, y: 0, z: 0 },
+        { x: iFloor, y: iFloor, z: iFloor },
+        { x: 0, y: 0, z: 0, w: 1 },
+        true,
+      );
+    }
     parts[spec.name] = body;
     totalMass += spec.mass;
 
@@ -509,11 +604,12 @@ export function spawnHumanoid(
     }
 
     const isFoot = spec.name === 'footL' || spec.name === 'footR';
+    const partGroups = getFighterBodyCollisionGroups(fighterId, spec.name);
     colDesc
       .setMass(spec.mass)
-      .setFriction(isFoot ? 1.35 : 0.45)
+      .setFriction(isFoot ? 1.55 : 0.45)
       .setRestitution(0.08)
-      .setCollisionGroups(bodyGroups)
+      .setCollisionGroups(partGroups)
       .setActiveEvents(
         rapier.ActiveEvents.COLLISION_EVENTS |
           rapier.ActiveEvents.CONTACT_FORCE_EVENTS,
@@ -571,6 +667,9 @@ export function spawnHumanoid(
     isKnockedDown: false,
     facingYaw,
     walkPhase: fighterId === 'red' ? 0 : Math.PI,
+    weaponArrestTimer: 0,
+    weaponArrestNormal: { x: 0, y: 0, z: 0 },
+    footwork: computeInitialFootworkState(spawnGroundPos, facingYaw),
     lastAction: createDefaultAction(facingYaw),
   };
 }
@@ -590,7 +689,13 @@ export function getEffectiveStiffnessScale(rig: HumanoidRig): number {
 export function computeHumanoidGroundStatus(
   rig: HumanoidRig,
   sampleGroundY: (x: number, z: number) => number,
-): { groundedFeet: number; groundY: number; torsoUpY: number } {
+): {
+  groundedFeet: number;
+  leftFootGrounded: boolean;
+  rightFootGrounded: boolean;
+  groundY: number;
+  torsoUpY: number;
+} {
   const footLPos = rig.parts.footL.translation();
   const footRPos = rig.parts.footR.translation();
   const pelvisPos = rig.parts.pelvis.translation();
@@ -598,28 +703,92 @@ export function computeHumanoidGroundStatus(
   const groundR = sampleGroundY(footRPos.x, footRPos.z);
   const groundPelvis = sampleGroundY(pelvisPos.x, pelvisPos.z);
 
-  let groundedFeet = 0;
-  if (footLPos.y - groundL < 0.22 && footLPos.y - groundL > -0.15) groundedFeet++;
-  if (footRPos.y - groundR < 0.22 && footRPos.y - groundR > -0.15) groundedFeet++;
+  // Foot half-height is 0.036m, length 0.22m (heel/toe pitch lifts center up to ~0.095m while sole touches floor)
+  const leftFootGrounded = footLPos.y - groundL < 0.125 && footLPos.y - groundL > -0.1;
+  const rightFootGrounded = footRPos.y - groundR < 0.125 && footRPos.y - groundR > -0.1;
+  const groundedFeet = (leftFootGrounded ? 1 : 0) + (rightFootGrounded ? 1 : 0);
 
   const torsoRot = rig.parts.torso.rotation();
   const torsoUp = rotateVec3ByQuat({ x: 0, y: 1, z: 0 }, torsoRot);
 
   return {
     groundedFeet,
+    leftFootGrounded,
+    rightFootGrounded,
     groundY: groundPelvis,
     torsoUpY: torsoUp.y,
   };
 }
 
 /**
- * Step internal joint PD torque servos and active bipedal balance control at 240 Hz.
+ * Analytical 2-bone leg IK in pelvis-local coordinates (thighLen = 0.39m, shinLen = 0.40m).
+ * Right-hand rule (+X left, +Y up, +Z forward):
+ * - negative hipX swings thigh forward (+Z)
+ * - positive kneeX bends shin backward (-Z)
+ * - positive hipZ abducts leg to left (+X)
+ */
+function solveAnalyticalLegIK(
+  hipWorldPos: Vec3,
+  targetFootWorld: Vec3,
+  pelvisInvQuat: Quat,
+  footYawLocal: number,
+): { hip: Vec3; knee: Vec3; ankle: Vec3 } {
+  const diffWorld = subVec3(targetFootWorld, hipWorldPos);
+  const local = rotateVec3ByQuat(diffWorld, pelvisInvQuat);
+
+  const L1 = 0.39; // hip -> knee
+  const L2 = 0.4; // knee -> ankle
+  const rawDist = Math.hypot(local.x, local.y, local.z);
+  const d = clamp(rawDist, 0.24, L1 + L2 - 0.015);
+
+  const cosKneeInner = clamp((L1 * L1 + L2 * L2 - d * d) / (2 * L1 * L2), -1, 1);
+  const kneeBend = clamp(Math.PI - Math.acos(cosKneeInner), 0.1, 2.05);
+
+  const cosAlpha = clamp((L1 * L1 + d * d - L2 * L2) / (2 * L1 * d), -1, 1);
+  const alpha = Math.acos(cosAlpha);
+
+  const downDist = Math.max(0.18, -local.y);
+  const phi = Math.atan2(local.z, downDist); // + when foot is forward (+Z)
+  const hipPitch = clamp(-(phi + alpha), -1.25, 0.85);
+  const hipRoll = clamp(Math.atan2(local.x, downDist), -0.42, 0.42);
+  const anklePitch = clamp(-(hipPitch + kneeBend), -0.65, 0.65);
+  const ankleRoll = clamp(-hipRoll * 0.72, -0.35, 0.35);
+
+  // Keep hip yaw subtle so the knee hinges cleanly in the sagittal plane,
+  // and place fencing foot turnout on ankle yaw so the sole lands flat on the floor!
+  const hipYaw = clamp(footYawLocal * 0.22, -0.18, 0.18);
+  const ankleYaw = clamp(footYawLocal - hipYaw, -0.55, 0.55);
+
+  return {
+    hip: { x: hipPitch, y: hipYaw, z: hipRoll },
+    knee: { x: kneeBend, y: 0, z: 0 },
+    ankle: { x: anklePitch, y: ankleYaw, z: ankleRoll },
+  };
+}
+
+export interface HumanoidPDOptions {
+  /** Softens conflicting left-arm PD torques while compliant 2H spring-damper grip is active */
+  offhandGripActive?: boolean;
+  /** Held primary weapon mass (kg) for inertia-scaled gains & analytical gravity compensation */
+  heldWeaponMass?: number;
+  /** Held primary weapon rotational inertia (kg·m^2) about handR wrist */
+  heldWeaponInertia?: number;
+  /** Held primary weapon center-of-mass in handR local space */
+  heldWeaponComInHand?: Vec3;
+  /** Current arena floor friction coefficient (scales grounded foot traction) */
+  floorFriction?: number;
+}
+
+/**
+ * Step internal joint PD torque servos, inertia-scaled/gravity-compensated weapon arm control,
+ * contact-normal torque arrest, and grounded foot-planted bipedal locomotion.
  */
 export function applyHumanoidPDControl(
   rig: HumanoidRig,
   action: Action,
   dt: number,
   sampleGroundY: (x: number, z: number) => number,
+  options?: HumanoidPDOptions,
 ): void {
   rig.lastAction = action;
 
@@ -628,6 +797,9 @@ export function applyHumanoidPDControl(
     if (rig.staggerTimer <= 0) {
       rig.staggerStiffnessFloor = 1;
     }
+  }
+  if (rig.weaponArrestTimer > 0) {
+    rig.weaponArrestTimer = Math.max(0, rig.weaponArrestTimer - dt);
   }
 
   const stiffnessScale = getEffectiveStiffnessScale(rig);
@@ -641,10 +813,10 @@ export function applyHumanoidPDControl(
   const pRot: Quat = pelvis.rotation();
   const pAngVel = pelvis.angvel();
 
-  const { groundedFeet, groundY, torsoUpY } = computeHumanoidGroundStatus(
-    rig,
-    sampleGroundY,
-  );
+  const groundStatus = computeHumanoidGroundStatus(rig, sampleGroundY);
+  const { groundedFeet, leftFootGrounded, rightFootGrounded, groundY, torsoUpY } = groundStatus;
+  rig.footwork.leftFootGrounded = leftFootGrounded;
+  rig.footwork.rightFootGrounded = rightFootGrounded;
 
   // Check knockdown state
   const heightAboveGround = pPos.y - groundY;
@@ -660,46 +832,191 @@ export function applyHumanoidPDControl(
     }
   }
 
-  // Smoothly track desired facing yaw
+  // Smoothly track desired facing yaw (gated when airborne so suspended fighters don't spin freely)
   const yawDiff = angleWrap(action.facingYaw - rig.facingYaw);
-  rig.facingYaw = angleWrap(rig.facingYaw + clamp(yawDiff, -6.5 * dt, 6.5 * dt));
+  const yawRateLimit = groundedFeet > 0 ? 6.5 : 1.5;
+  rig.facingYaw = angleWrap(rig.facingYaw + clamp(yawDiff, -yawRateLimit * dt, yawRateLimit * dt));
 
-  // Advance gait phase proportional to horizontal speed for natural leg stepping
   const horizSpeed = Math.hypot(pVel.x, pVel.z);
   const desiredSpeed = Math.hypot(action.moveVelocityXZ.x, action.moveVelocityXZ.z);
-  const stepSpeed = Math.max(horizSpeed, desiredSpeed * 0.7);
+  const stepSpeed = Math.max(horizSpeed, desiredSpeed * 0.75);
   if (stepSpeed > 0.12 && groundedFeet > 0 && rig.hp > 0) {
     rig.walkPhase += stepSpeed * 5.2 * dt;
   } else {
-    // Gently settle back to athletic fencing stance
     rig.walkPhase += (0 - Math.sin(rig.walkPhase)) * 2.5 * dt;
   }
 
-  // 1. Active Bipedal Balance & Locomotion (disabled if dead or fully airborne/knocked down)
+  // 1. Two-Phase Foot-Planted Stepping State Machine & Analytical 2-Bone Leg IK
   const alive = rig.hp > 0;
-  const canStand = alive && !rig.isKnockedDown && heightAboveGround < 1.38 && heightAboveGround > 0.32;
-  const supportFactor = canStand
-    ? (groundedFeet > 0 ? 1.0 : 0.45) * clamp(stiffnessScale, 0.08, 1.8)
+  const hasGroundContact = groundedFeet > 0;
+  const floorFriction = clamp(options?.floorFriction ?? 0.95, 0.08, 1.8);
+  const fw = rig.footwork;
+
+  const yawQuat = quatFromEulerYXZ(rig.facingYaw, 0, 0);
+  const idealLOffset = rotateVec3ByQuat(STANCE_LEAD_LEFT_LOCAL, yawQuat);
+  const idealROffset = rotateVec3ByQuat(STANCE_REAR_RIGHT_LOCAL, yawQuat);
+  const idealLWorld: Vec3 = {
+    x: pPos.x + idealLOffset.x,
+    y: sampleGroundY(pPos.x + idealLOffset.x, pPos.z + idealLOffset.z) + 0.036,
+    z: pPos.z + idealLOffset.z,
+  };
+  const idealRWorld: Vec3 = {
+    x: pPos.x + idealROffset.x,
+    y: sampleGroundY(pPos.x + idealROffset.x, pPos.z + idealROffset.z) + 0.036,
+    z: pPos.z + idealROffset.z,
+  };
+
+  const footLBody = rig.parts.footL;
+  const footRBody = rig.parts.footR;
+  const footLPos = footLBody.translation();
+  const footRPos = footRBody.translation();
+
+  if (alive && !rig.isKnockedDown && hasGroundContact) {
+    const stanceBody = fw.stanceFoot === 'left' ? footLBody : footRBody;
+    const swingBody = fw.stanceFoot === 'left' ? footRBody : footLBody;
+    const stancePos = stanceBody.translation();
+    const swingPos = swingBody.translation();
+    const idealStance = fw.stanceFoot === 'left' ? idealLWorld : idealRWorld;
+    const idealSwing = fw.stanceFoot === 'left' ? idealRWorld : idealLWorld;
+
+    const stanceDrift = Math.hypot(
+      fw.stanceWorldPos.x - idealStance.x,
+      fw.stanceWorldPos.z - idealStance.z,
+    );
+    const swingDrift = Math.hypot(
+      swingPos.x - idealSwing.x,
+      swingPos.z - idealSwing.z,
+    );
+
+    // If stance foot anchor fell far behind actual body (e.g., after a heavy shove), re-anchor cleanly
+    if (
+      Math.hypot(fw.stanceWorldPos.x - stancePos.x, fw.stanceWorldPos.z - stancePos.z) > 0.42
+    ) {
+      fw.stanceWorldPos = {
+        x: stancePos.x,
+        y: sampleGroundY(stancePos.x, stancePos.z) + 0.036,
+        z: stancePos.z,
+      };
+    }
+
+    if (!fw.isStepping) {
+      const shouldStep =
+        (desiredSpeed > 0.14 && (stanceDrift > 0.11 || swingDrift > 0.14)) ||
+        stanceDrift > 0.44 ||
+        swingDrift > 0.46;
+
+      if (shouldStep) {
+        // Anchor stance foot firmly at its current planted contact point
+        fw.stanceWorldPos = {
+          x: stancePos.x,
+          y: sampleGroundY(stancePos.x, stancePos.z) + 0.036,
+          z: stancePos.z,
+        };
+        fw.swingStartPos = { x: swingPos.x, y: swingPos.y, z: swingPos.z };
+
+        // Project stride target ahead in desired movement direction
+        const leadDist = clamp(desiredSpeed * 0.22, 0, 0.34);
+        const dirScale = desiredSpeed > 0.08 ? leadDist / desiredSpeed : 0;
+        const tx = idealSwing.x + action.moveVelocityXZ.x * dirScale;
+        const tz = idealSwing.z + action.moveVelocityXZ.z * dirScale;
+        fw.swingTargetPos = {
+          x: tx,
+          y: sampleGroundY(tx, tz) + 0.036,
+          z: tz,
+        };
+        fw.swingProgress = 0;
+        fw.isStepping = true;
+      }
+    } else {
+      const stepFreq = clamp(2.4 + Math.max(desiredSpeed, horizSpeed) * 1.15, 2.4, 4.1);
+      fw.swingProgress += dt * stepFreq;
+      const swingGrounded =
+        fw.stanceFoot === 'left' ? rightFootGrounded : leftFootGrounded;
+      if ((fw.swingProgress >= 0.92 && swingGrounded) || fw.swingProgress >= 1.15) {
+        // Plant swing foot cleanly onto the ground -> swap stance/swing roles!
+        fw.stanceFoot = fw.stanceFoot === 'left' ? 'right' : 'left';
+        const newStanceBody = fw.stanceFoot === 'left' ? footLBody : footRBody;
+        const newStancePos = newStanceBody.translation();
+        fw.stanceWorldPos = {
+          x: newStancePos.x,
+          y: sampleGroundY(newStancePos.x, newStancePos.z) + 0.036,
+          z: newStancePos.z,
+        };
+        // Foot-strike horizontal heel-bite absorbs landing momentum proportionally to floor friction
+        if (floorFriction > 0.2) {
+          const nsv = newStanceBody.linvel();
+          const bite = clamp(1 - floorFriction * 0.65, 0.25, 0.95);
+          newStanceBody.setLinvel({ x: nsv.x * bite, y: nsv.y, z: nsv.z * bite }, true);
+        }
+        fw.swingProgress = 0;
+        fw.isStepping = false;
+      }
+    }
+
+    // Dynamic stance vs swing foot friction (high grip on planted stance foot, clean lift on swing foot)
+    const stanceCol = fw.stanceFoot === 'left' ? rig.colliders.footL : rig.colliders.footR;
+    const swingCol = fw.stanceFoot === 'left' ? rig.colliders.footR : rig.colliders.footL;
+    const plantedFriction = clamp(1.55 + floorFriction * 0.5, 0.35, 2.0);
+    stanceCol.setFriction(plantedFriction);
+    swingCol.setFriction(fw.isStepping ? 0.32 : plantedFriction * 0.92);
+
+    // Passive sole-tread ground-bite damping on the planted stance foot (ZERO forward propulsion —
+    // purely opposes horizontal sliding velocity on the planted sole proportional to floor friction,
+    // so gritty floors plant firmly while slippery oil still allows authentic sliding!)
+    const stanceGrounded =
+      fw.stanceFoot === 'left' ? leftFootGrounded : rightFootGrounded;
+    if (stanceGrounded && floorFriction > 0.15) {
+      const sv = stanceBody.linvel();
+      const slipSpeed = Math.hypot(sv.x, sv.z);
+      if (slipSpeed > 0.008) {
+        const slipDecay = Math.exp(-95.0 * floorFriction * dt);
+        stanceBody.setLinvel(
+          { x: sv.x * slipDecay, y: sv.y, z: sv.z * slipDecay },
+          true,
+        );
+      }
+      // Subtle sole-contact pin damping resists drag from moving pelvis while planted
+      const dxAnchor = fw.stanceWorldPos.x - stancePos.x;
+      const dzAnchor = fw.stanceWorldPos.z - stancePos.z;
+      const anchorErr = Math.hypot(dxAnchor, dzAnchor);
+      if (anchorErr > 0.004 && anchorErr < 0.22) {
+        const gripK = 140 * clamp(floorFriction, 0.15, 1.4);
+        const fxPin = clamp(dxAnchor * gripK, -65, 65);
+        const fzPin = clamp(dzAnchor * gripK, -65, 65);
+        stanceBody.applyImpulse({ x: fxPin * dt, y: 0, z: fzPin * dt }, true);
+      }
+    }
+  } else {
+    fw.isStepping = false;
+    fw.swingProgress = 0;
+  }
+
+  // 2. Active Bipedal Balance & Ground-Contact-Gated Locomotion
+  // CRITICAL: Zero mid-air horizontal propulsion when groundedFeet === 0!
+  const canStand =
+    alive && !rig.isKnockedDown && heightAboveGround < 1.38 && heightAboveGround > 0.32;
+  const balanceFactor = canStand
+    ? (hasGroundContact ? 1.0 : 0.25) * clamp(stiffnessScale, 0.08, 1.8)
     : 0;
 
-  if (supportFactor > 0.01) {
-    // Desired upright pelvis orientation facing opponent
+  if (balanceFactor > 0.01) {
+    // Desired upright pelvis orientation facing opponent (stability-bounded damping vs pelvis inertia)
     const targetPelvisQuat = quatFromEulerYXZ(rig.facingYaw, 0.03, 0);
     const pelvisErr = quatDeltaRotationVector(pRot, targetPelvisQuat);
     const pelvisTorque = clampMagVec3(
       {
-        x: (pelvisErr.x * 460 - pAngVel.x * 42) * supportFactor,
-        y: (pelvisErr.y * 380 - pAngVel.y * 34) * supportFactor,
-        z: (pelvisErr.z * 460 - pAngVel.z * 42) * supportFactor,
+        x: (pelvisErr.x * 320 - pAngVel.x * 16) * balanceFactor,
+        y: (pelvisErr.y * 280 - pAngVel.y * 15) * balanceFactor,
+        z: (pelvisErr.z * 320 - pAngVel.z * 16) * balanceFactor,
       },
-      360 * Math.max(0.5, stiffnessScale),
+      320 * Math.max(0.5, stiffnessScale),
     );
     pelvis.applyTorqueImpulse(
       { x: pelvisTorque.x * dt, y: pelvisTorque.y * dt, z: pelvisTorque.z * dt },
       true,
     );
 
-    // Upper torso stabilization in world frame (keeps chest square and prevents flop)
+    // Upper torso stabilization in world frame
     const tRot: Quat = torso.rotation();
     const tAngVel = torso.angvel();
     const targetTorsoQuat = quatFromEulerYXZ(
@@ -710,9 +1027,9 @@ export function applyHumanoidPDControl(
     const torsoErr = quatDeltaRotationVector(tRot, targetTorsoQuat);
     const torsoTorque = clampMagVec3(
       {
-        x: (torsoErr.x * 360 - tAngVel.x * 34) * supportFactor,
-        y: (torsoErr.y * 340 - tAngVel.y * 30) * supportFactor,
-        z: (torsoErr.z * 360 - tAngVel.z * 34) * supportFactor,
+        x: (torsoErr.x * 310 - tAngVel.x * 20) * balanceFactor,
+        y: (torsoErr.y * 290 - tAngVel.y * 18) * balanceFactor,
+        z: (torsoErr.z * 310 - tAngVel.z * 20) * balanceFactor,
       },
       320 * Math.max(0.5, stiffnessScale),
     );
@@ -721,82 +1038,313 @@ export function applyHumanoidPDControl(
       true,
     );
 
-    // Virtual leg extension vertical support + footwork locomotion force
-    const targetPelvisY = groundY + STANDING_PELVIS_HEIGHT + action.pelvisHeightOffset;
-    const heightErr = targetPelvisY - pPos.y;
-    const gravityComp = rig.totalMass * 9.81 * 0.72;
-    const vertForce = clamp(
-      (gravityComp + heightErr * 2100 - pVel.y * 230) * supportFactor,
-      -450,
-      rig.totalMass * 22.0,
-    );
+    // Vertical leg support & horizontal propulsion STRICTLY gated on ground foot contact!
+    if (hasGroundContact) {
+      // Athletic fenced stance pelvis height (~0.895m vs 0.952m straight leg) ensures knees carry
+      // crisp ~18° bend without buckling while keeping the stance foot planted on the floor!
+      const stanceWeightDrop = fw.isStepping
+        ? -0.02 * Math.sin(Math.PI * clamp(fw.swingProgress, 0, 1))
+        : 0;
+      const targetPelvisY =
+        groundY + 0.895 + action.pelvisHeightOffset + stanceWeightDrop;
+      const heightErr = targetPelvisY - pPos.y;
+      const gravityComp = rig.totalMass * 9.81 * 0.98;
+      const vertForce = clamp(
+        (gravityComp + heightErr * 2800 - pVel.y * 280) * balanceFactor,
+        -450,
+        rig.totalMass * 24.0,
+      );
 
-    const vxErr = action.moveVelocityXZ.x - pVel.x;
-    const vzErr = action.moveVelocityXZ.z - pVel.z;
-    const moveGain = 360 * supportFactor;
-    const horizForce = clampMagVec3(
-      { x: vxErr * moveGain, y: 0, z: vzErr * moveGain },
-      620 * Math.max(0.4, supportFactor),
-    );
+      // Synchronized ground push-off propulsion scaled by floor friction & foot contact
+      const frictionTraction = clamp(floorFriction, 0.15, 1.35);
+      const footContactScale = groundedFeet >= 2 ? 1.0 : 0.88;
+      const pushOffEnvelope = fw.isStepping
+        ? 0.78 + 0.44 * Math.sin(Math.PI * clamp(fw.swingProgress, 0, 1))
+        : 0.85;
+      const vxErr = action.moveVelocityXZ.x - pVel.x;
+      const vzErr = action.moveVelocityXZ.z - pVel.z;
+      const moveGain = 350 * balanceFactor * frictionTraction * footContactScale * pushOffEnvelope;
+      const horizForce = clampMagVec3(
+        { x: vxErr * moveGain, y: 0, z: vzErr * moveGain },
+        580 * frictionTraction * Math.max(0.4, balanceFactor),
+      );
 
-    // Distribute support smoothly between pelvis (70%) and torso (30%) for crisp balance
-    pelvis.applyImpulse(
-      {
-        x: horizForce.x * 0.75 * dt,
-        y: vertForce * 0.72 * dt,
-        z: horizForce.z * 0.75 * dt,
-      },
-      true,
-    );
-    torso.applyImpulse(
-      {
-        x: horizForce.x * 0.25 * dt,
-        y: vertForce * 0.28 * dt,
-        z: horizForce.z * 0.25 * dt,
-      },
-      true,
-    );
+      pelvis.applyImpulse(
+        {
+          x: horizForce.x * 0.75 * dt,
+          y: vertForce * 0.72 * dt,
+          z: horizForce.z * 0.75 * dt,
+        },
+        true,
+      );
+      torso.applyImpulse(
+        {
+          x: horizForce.x * 0.25 * dt,
+          y: vertForce * 0.28 * dt,
+          z: horizForce.z * 0.25 * dt,
+        },
+        true,
+      );
+    }
   }
 
-  // 2. Joint-Space Quaternion PD Torques across all 14 joints
-  const strideAmp = clamp(stepSpeed * 0.36, 0, 0.52);
-  const strideSin = Math.sin(rig.walkPhase);
+  // 3. Compute Analytical 2-Bone Leg IK Targets for Left & Right Legs
+  const pelvisInvQuat = quatConjugate(pRot);
+  const hipLWorld = addVec3(pPos, rotateVec3ByQuat({ x: 0.105, y: -0.09, z: 0 }, pRot));
+  const hipRWorld = addVec3(pPos, rotateVec3ByQuat({ x: -0.105, y: -0.09, z: 0 }, pRot));
 
-  // Build procedural athletic leg targets (fencing lunge / walk cycle)
+  let targetFootL = idealLWorld;
+  let targetFootR = idealRWorld;
+
+  if (alive && !rig.isKnockedDown && hasGroundContact) {
+    const u = clamp(fw.swingProgress, 0, 1);
+    const smoothU = u * u * (3 - 2 * u);
+    const swingLift = fw.isStepping ? 0.115 * Math.sin(Math.PI * u) : 0;
+    const swingWorld: Vec3 = fw.isStepping
+      ? {
+          x: fw.swingStartPos.x + (fw.swingTargetPos.x - fw.swingStartPos.x) * smoothU,
+          y:
+            fw.swingStartPos.y +
+            (fw.swingTargetPos.y - fw.swingStartPos.y) * smoothU +
+            swingLift,
+          z: fw.swingStartPos.z + (fw.swingTargetPos.z - fw.swingStartPos.z) * smoothU,
+        }
+      : fw.stanceFoot === 'left'
+        ? idealRWorld
+        : idealLWorld;
+
+    if (fw.stanceFoot === 'left') {
+      targetFootL = fw.stanceWorldPos;
+      targetFootR = swingWorld;
+    } else {
+      targetFootR = fw.stanceWorldPos;
+      targetFootL = swingWorld;
+    }
+  }
+
+  // Lead left foot points nearly forward (+0.08 rad); rear right foot angles ~38° out (-0.66 rad)
+  const ikL = solveAnalyticalLegIK(hipLWorld, targetFootL, pelvisInvQuat, 0.08);
+  const ikR = solveAnalyticalLegIK(hipRWorld, targetFootR, pelvisInvQuat, -0.66);
+
   const legDefaults: Partial<Record<JointName, Vec3>> = {
     spine: { x: action.torsoLeanPitch * 0.5, y: action.torsoTwistYaw * 0.5, z: 0 },
     neck: { x: -action.torsoLeanPitch * 0.35, y: -action.torsoTwistYaw * 0.4, z: 0 },
-    hipL: { x: -0.18 + strideSin * strideAmp, y: 0.08, z: 0.08 },
-    kneeL: { x: 0.28 + Math.max(0, -strideSin) * strideAmp * 1.15, y: 0, z: 0 },
-    ankleL: { x: -0.1, y: 0, z: -0.05 },
-    hipR: { x: -0.18 - strideSin * strideAmp, y: -0.08, z: -0.08 },
-    kneeR: { x: 0.28 + Math.max(0, strideSin) * strideAmp * 1.15, y: 0, z: 0 },
-    ankleR: { x: -0.1, y: 0, z: 0.05 },
+    hipL: ikL.hip,
+    kneeL: ikL.knee,
+    ankleL: ikL.ankle,
+    hipR: ikR.hip,
+    kneeR: ikR.knee,
+    ankleR: ikR.ankle,
   };
 
+  // 4. Momentum-Conserving Analytical Gravity Compensation on Weapon Arm:
+  // Supports held weapon + dominant arm weight at their exact world CoMs while transferring
+  // the equal-and-opposite downward reaction load into torso (conserving total weight on the feet
+  // with ZERO steady-state guard droop and ZERO explicit-Euler wrist torque instability!)
+  const offhandGripActive = Boolean(options?.offhandGripActive);
+  const heldMass = Math.max(0, options?.heldWeaponMass ?? 0);
+  const heldInertia = Math.max(0, options?.heldWeaponInertia ?? 0);
+  const heldComInHand = options?.heldWeaponComInHand ?? { x: 0, y: 0, z: 0 };
+
+  const handRBody = rig.parts.handR;
+  const handRPos = handRBody.translation();
+  const handRRot: Quat = handRBody.rotation();
+  const lowerArmRBody = rig.parts.lowerArmR;
+  const upperArmRBody = rig.parts.upperArmR;
+  const weaponComWorld =
+    heldMass > 0
+      ? addVec3(handRPos, rotateVec3ByQuat(heldComInHand, handRRot))
+      : handRPos;
+
+  const canCompensateGravity =
+    alive && !rig.isKnockedDown && rig.staggerTimer <= 0 && stiffnessScale > 0.35;
+
+  if (canCompensateGravity) {
+    const compScale = clamp(stiffnessScale, 0.5, 1.0);
+    let totalReactionY = 0;
+
+    if (heldMass > 0) {
+      const jyWeapon = heldMass * 9.81 * dt * compScale;
+      handRBody.applyImpulseAtPoint({ x: 0, y: jyWeapon, z: 0 }, weaponComWorld, true);
+      totalReactionY += jyWeapon;
+    }
+    const jyHand = 0.6 * 9.81 * dt * compScale;
+    const jyLower = 1.6 * 9.81 * dt * compScale;
+    const jyUpper = 2.3 * 9.81 * dt * compScale;
+    handRBody.applyImpulse({ x: 0, y: jyHand, z: 0 }, true);
+    lowerArmRBody.applyImpulse({ x: 0, y: jyLower, z: 0 }, true);
+    upperArmRBody.applyImpulse({ x: 0, y: jyUpper, z: 0 }, true);
+    totalReactionY += jyHand + jyLower + jyUpper;
+
+    if (offhandGripActive) {
+      const jyHandL = 0.6 * 9.81 * dt * compScale;
+      const jyLowerL = 1.6 * 9.81 * dt * compScale;
+      const jyUpperL = 2.3 * 9.81 * dt * compScale;
+      rig.parts.handL.applyImpulse({ x: 0, y: jyHandL, z: 0 }, true);
+      rig.parts.lowerArmL.applyImpulse({ x: 0, y: jyLowerL, z: 0 }, true);
+      rig.parts.upperArmL.applyImpulse({ x: 0, y: jyUpperL, z: 0 }, true);
+      totalReactionY += jyHandL + jyLowerL + jyUpperL;
+    }
+
+    // Equal & opposite downward load transferred through shoulder girdle into torso
+    torso.applyImpulse({ x: 0, y: -totalReactionY, z: 0 }, true);
+  }
+
+  // 5. Joint-Space Quaternion PD Torques + Reduced-Inertia Stability Bounds + Torque Arrest
   for (const jSpec of HUMANOID_JOINTS) {
     const parentBody = rig.parts[jSpec.parent];
     const childBody = rig.parts[jSpec.child];
 
     const customTarget = action.jointTargets[jSpec.name];
-    const euler = customTarget?.eulerXYZ ?? legDefaults[jSpec.name] ?? { x: 0, y: 0, z: 0 };
-    const localKp = (customTarget?.stiffness ?? jSpec.kp) * stiffnessScale;
-    const localKd = (customTarget?.damping ?? jSpec.kd) * dampingScale;
+    let euler = customTarget?.eulerXYZ ?? legDefaults[jSpec.name] ?? { x: 0, y: 0, z: 0 };
 
     const qParent: Quat = parentBody.rotation();
     const qChild: Quat = childBody.rotation();
+    const qParentConj = quatConjugate(qParent);
+
+    // Dominant wrist supports tight anatomical pitch [-0.85, 0.85], roll [-1.3, 1.3],
+    // and stiff zero-target ulnar/radial yaw [-0.35, 0.35] so blades NEVER flop sideways!
+    if (jSpec.name === 'wristR') {
+      const rawPitch = action.wristPitch ?? euler.x;
+      const rawRoll = action.wristRoll ?? euler.z;
+      euler = {
+        x: clamp(rawPitch, WRIST_PITCH_LIMIT[0], WRIST_PITCH_LIMIT[1]),
+        y: clamp(euler.y, WRIST_YAW_LIMIT[0], WRIST_YAW_LIMIT[1]),
+        z: clamp(rawRoll, WRIST_ROLL_LIMIT[0], WRIST_ROLL_LIMIT[1]),
+      };
+    }
+
+    // Soften conflicting left-arm PD torques while two-handed spring-damper grip is engaged
+    const isSoftenedOffhandJoint =
+      offhandGripActive &&
+      (jSpec.name === 'shoulderL' || jSpec.name === 'elbowL' || jSpec.name === 'wristL');
+    const kpGripMult = isSoftenedOffhandJoint ? 0.22 : 1.0;
+    const kdGripMult = isSoftenedOffhandJoint ? 0.65 : 1.0;
+    const maxTorqueGripMult = isSoftenedOffhandJoint ? 0.35 : 1.0;
+
+    // Bounded inertia-scaled weapon-arm gains strictly respecting explicit dt reduced-inertia
+    // stability (kd * dt / I_eff <= 0.45 -> critically damped, zero sign-flipping buzz or NaN!)
+    let armKpScale = 1.0;
+    let armKdScale = 1.0;
+    let armMaxTScale = 1.0;
+    let kpCap = 999;
+    let kdCap = 99;
+    if (heldMass > 0) {
+      const weaponLoad = clamp(heldMass * 0.22 + heldInertia * 0.3, 0, 1.0);
+      if (jSpec.name === 'wristR') {
+        armKpScale = 1.0 + weaponLoad * 0.25;
+        armKdScale = 1.0 + weaponLoad * 0.15;
+        armMaxTScale = 1.0 + weaponLoad * 0.4;
+        kpCap = 108;
+        kdCap = 2.6;
+      } else if (jSpec.name === 'elbowR') {
+        armKpScale = 1.0 + weaponLoad * 0.3;
+        armKdScale = 1.0 + weaponLoad * 0.2;
+        armMaxTScale = 1.0 + weaponLoad * 0.45;
+        kpCap = 185;
+        kdCap = 5.0;
+      } else if (jSpec.name === 'shoulderR') {
+        armKpScale = 1.0 + weaponLoad * 0.4;
+        armKdScale = 1.0 + weaponLoad * 0.25;
+        armMaxTScale = 1.0 + weaponLoad * 0.55;
+        kpCap = 260;
+        kdCap = 8.5;
+      }
+    } else if (jSpec.name === 'wristR' || jSpec.name === 'wristL') {
+      kpCap = 72;
+      kdCap = 2.2;
+    } else if (jSpec.name === 'shoulderR' || jSpec.name === 'shoulderL') {
+      kpCap = 220;
+      kdCap = 5.8;
+    } else if (jSpec.name === 'elbowR' || jSpec.name === 'elbowL') {
+      kpCap = 165;
+      kdCap = 4.0;
+    }
+
+    const baseKp = (customTarget?.stiffness ?? jSpec.kp) * stiffnessScale * kpGripMult;
+    const localKp = Math.min(kpCap, baseKp * armKpScale);
+    const localKd = Math.min(
+      kdCap,
+      (customTarget?.damping ?? jSpec.kd) * dampingScale * kdGripMult * armKdScale,
+    );
+
     const qRelTarget = quatFromEulerXYZ(euler.x, euler.y, euler.z);
     const qWorldTarget = quatMultiply(qParent, qRelTarget);
 
-    // Error vector in world space
+    // Error vector & relative angular velocity
     const rotErr = quatDeltaRotationVector(qChild, qWorldTarget);
     const relAngVel = subVec3(childBody.angvel(), parentBody.angvel());
 
-    let torque: Vec3 = {
-      x: rotErr.x * localKp - relAngVel.x * localKd,
-      y: rotErr.y * localKp - relAngVel.y * localKd,
-      z: rotErr.z * localKp - relAngVel.z * localKd,
-    };
+    let torque: Vec3;
+    if (jSpec.name === 'wristR') {
+      // Stiff 3-axis forearm-local PD on dominant wrist:
+      // - Pitch (X): crisp guard & cut tracking
+      // - Ulnar/Radial Yaw (Y): stiff zero-tracking spring/damper locking blade into forearm plane
+      // - Roll (Z): reduced-inertia-bounded axial roll tracking for crisp edge alignment
+      const localErr = rotateVec3ByQuat(rotErr, qParentConj);
+      const localVel = rotateVec3ByQuat(relAngVel, qParentConj);
+
+      const qRelCur = quatMultiply(qParentConj, qChild);
+      const curLocal = quatDeltaRotationVector({ x: 0, y: 0, z: 0, w: 1 }, qRelCur);
+
+      const yawKp = Math.min(98, localKp * 1.15);
+      const yawKd = Math.min(2.8, localKd * 1.08);
+      const rollKp = Math.min(68, localKp * 0.82);
+      const rollKd = Math.min(1.75, localKd * 0.72);
+
+      let tx = localErr.x * localKp - localVel.x * localKd;
+      let ty = localErr.y * yawKp - localVel.y * yawKd;
+      let tz = localErr.z * rollKp - localVel.z * rollKd;
+
+      // Smooth anatomical limit restoring springs (strictly stability-bounded)
+      const limitK = Math.min(78, localKp * 0.95);
+      if (curLocal.x > WRIST_PITCH_LIMIT[1]) {
+        tx -= (curLocal.x - WRIST_PITCH_LIMIT[1]) * limitK;
+      } else if (curLocal.x < WRIST_PITCH_LIMIT[0]) {
+        tx -= (curLocal.x - WRIST_PITCH_LIMIT[0]) * limitK;
+      }
+      if (curLocal.y > WRIST_YAW_LIMIT[1]) {
+        ty -= (curLocal.y - WRIST_YAW_LIMIT[1]) * limitK * 1.1;
+      } else if (curLocal.y < WRIST_YAW_LIMIT[0]) {
+        ty -= (curLocal.y - WRIST_YAW_LIMIT[0]) * limitK * 1.1;
+      }
+      if (curLocal.z > WRIST_ROLL_LIMIT[1]) {
+        tz -= (curLocal.z - WRIST_ROLL_LIMIT[1]) * limitK * 0.85;
+      } else if (curLocal.z < WRIST_ROLL_LIMIT[0]) {
+        tz -= (curLocal.z - WRIST_ROLL_LIMIT[0]) * limitK * 0.85;
+      }
+
+      torque = rotateVec3ByQuat({ x: tx, y: ty, z: tz }, qParent);
+    } else {
+      torque = {
+        x: rotErr.x * localKp - relAngVel.x * localKd,
+        y: rotErr.y * localKp - relAngVel.y * localKd,
+        z: rotErr.z * localKp - relAngVel.z * localKd,
+      };
+    }
+
+    // Contact-Normal Inward-Torque Arrest: after striking opponent armor/torso, damp arm torques
+    // that try to drive handR deeper INTO the opponent along -weaponArrestNormal
+    if (
+      rig.weaponArrestTimer > 0 &&
+      (jSpec.name === 'shoulderR' || jSpec.name === 'elbowR' || jSpec.name === 'wristR')
+    ) {
+      const jointWorldPos = addVec3(
+        parentBody.translation(),
+        rotateVec3ByQuat(jSpec.anchorParent, qParent),
+      );
+      const armVec = subVec3(handRPos, jointWorldPos);
+      const pushDir = crossVec3(torque, armVec);
+      const n = rig.weaponArrestNormal;
+      const intoDot = dotVec3(pushDir, { x: -n.x, y: -n.y, z: -n.z });
+      if (intoDot > 0) {
+        torque = {
+          x: torque.x * 0.1,
+          y: torque.y * 0.1,
+          z: torque.z * 0.1,
+        };
+      }
+    }
 
     // For revolute joints (elbows/knees), project torque onto joint hinge axis in world space
     if (jSpec.kind === 'revolute' && jSpec.axis) {
@@ -812,7 +1360,11 @@ export function applyHumanoidPDControl(
       };
     }
 
-    const maxT = jSpec.maxTorque * Math.max(0.1, stiffnessScale);
+    const maxT =
+      jSpec.maxTorque *
+      Math.max(0.1, stiffnessScale) *
+      maxTorqueGripMult *
+      armMaxTScale;
     const clampedTorque = clampMagVec3(torque, maxT);
 
     // Apply Newton's 3rd Law equal & opposite torque impulses
@@ -825,7 +1377,7 @@ export function applyHumanoidPDControl(
     parentBody.applyTorqueImpulse({ x: -imp.x, y: -imp.y, z: -imp.z }, true);
   }
 
-  // 3. Numerical Safety Clamp across all 15 rigid bodies (prevents explosions / NaNs)
+  // 5. Numerical Safety Clamp across all 15 rigid bodies (prevents explosions / NaNs)
   for (const spec of HUMANOID_PARTS) {
     const b = rig.parts[spec.name];
     const lv = b.linvel();

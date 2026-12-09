@@ -1,6 +1,6 @@
 // Shared headless bout evaluator for Web Workers, ES optimizer, Co-Evolution, Tournaments, and Tests
 
-import { getWeaponSpec } from '../sim/equipment';
+import { getWeaponSpec, getWeaponWorldTransform } from '../sim/equipment';
 import { distXZ, quatConjugate, rotateVec3ByQuat, subVec3 } from '../sim/math';
 import type { AgentController, FighterId, Vec3 } from '../sim/types';
 import { CombatWorld, PHYSICS_HZ, SUBSTEPS_PER_CONTROLLER_TICK } from '../sim/world';
@@ -226,8 +226,9 @@ export function evaluateSingleBout(
         const rFacingR = Math.max(0, (dx * fwdXR + dz * fwdZR) * invD);
 
         const redWeapon = world.getWeaponRig('red');
-        const tipPosR = redWeapon.bladeBody
-          ? redWeapon.bladeBody.translation()
+        const redWT = getWeaponWorldTransform(redWeapon);
+        const tipPosR = redWT
+          ? redWT.position
           : redRig.parts.handR.translation();
         const oppTorsoB = blueRig.parts.torso.translation();
         const tipDistR = Math.hypot(
@@ -248,8 +249,9 @@ export function evaluateSingleBout(
         const rFacingB = Math.max(0, (-dx * fwdXB - dz * fwdZB) * invD);
 
         const blueWeapon = world.getWeaponRig('blue');
-        const tipPosB = blueWeapon.bladeBody
-          ? blueWeapon.bladeBody.translation()
+        const blueWT = getWeaponWorldTransform(blueWeapon);
+        const tipPosB = blueWT
+          ? blueWT.position
           : blueRig.parts.handR.translation();
         const oppTorsoR = redRig.parts.torso.translation();
         const tipDistB = Math.hypot(

@@ -11,13 +11,13 @@ import {
   Video,
   X,
 } from 'lucide-react';
-import type { CameraMode } from '../render/CombatRenderer';
+import type { CameraMode } from '../src/render/CombatRenderer';
 import {
   HIGHLIGHT_TAG_LABELS,
   type HighlightReplayPacket,
   type HighlightTag,
-} from '../rl/highlights';
-import { getWeaponSpec } from '../sim/equipment';
+} from '../src/rl/highlights';
+import { getWeaponSpec } from '../src/sim/equipment';
 
 interface HighlightPanelProps {
   highlights: HighlightReplayPacket[];

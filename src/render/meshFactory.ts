@@ -605,6 +605,86 @@ export function buildSpearGroup(
 }
 
 /**
+ * Build a weighted 0.72m Flanged Steel War Mace with leather grip, iron haft,
+ * team collar, 6 radial armor-piercing forged steel flanges, and top finial spike.
+ */
+export function buildMaceGroup(
+  snap: BodyTransformSnapshot,
+  palette: MaterialPalette,
+): THREE.Group {
+  const group = new THREE.Group();
+  const teamTrim = snap.fighterId === 'red' ? palette.redTrim : palette.blueTrim;
+
+  // 1. Cord-wrapped leather grip
+  const grip = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.016, 0.015, 0.19, 10),
+    palette.leather,
+  );
+  grip.position.set(0, -0.01, 0);
+  group.add(grip);
+
+  // 2. Brass pommel cap
+  const pommel = new THREE.Mesh(
+    new THREE.OctahedronGeometry(0.025, 0),
+    teamTrim,
+  );
+  pommel.position.set(0, -0.115, 0);
+  group.add(pommel);
+
+  // 3. Hand-stop steel ferrule & team accent ring
+  const guardRing = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.024, 0.024, 0.022, 12),
+    palette.steelDark,
+  );
+  guardRing.position.set(0, 0.095, 0);
+  group.add(guardRing);
+
+  // 4. Steel-reinforced octagonal haft
+  const haft = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.014, 0.015, 0.34, 8),
+    palette.ironBand,
+  );
+  haft.position.set(0, 0.27, 0);
+  group.add(haft);
+
+  // 5. Collar below mace head
+  const neckCollar = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.024, 0.018, 0.036, 10),
+    palette.brass,
+  );
+  neckCollar.position.set(0, 0.44, 0);
+  group.add(neckCollar);
+
+  // 6. Central solid steel mace core + 6 forged radial armor-crushing flanges
+  const core = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.026, 0.024, 0.13, 12),
+    palette.steelDark,
+  );
+  core.position.set(0, 0.52, 0);
+  group.add(core);
+
+  const flangeGeo = new THREE.BoxGeometry(0.011, 0.125, 0.046);
+  for (let i = 0; i < 6; i++) {
+    const angle = (i * Math.PI) / 3;
+    const flange = new THREE.Mesh(flangeGeo, palette.steelBlade);
+    flange.position.set(Math.sin(angle) * 0.026, 0.52, Math.cos(angle) * 0.026);
+    flange.rotation.y = angle;
+    group.add(flange);
+  }
+
+  // 7. Top finial crown & thrusting spike (brings total length to ~0.72m)
+  const finial = new THREE.Mesh(
+    new THREE.ConeGeometry(0.022, 0.065, 6),
+    palette.steelEdgeHighlight,
+  );
+  finial.position.set(0, 0.612, 0);
+  group.add(finial);
+
+  enableShadows(group, true, false);
+  return group;
+}
+
+/**
  * Build a composite steel Buckler Shield with central boss and riveted iron rim.
  */
 export function buildShieldGroup(
